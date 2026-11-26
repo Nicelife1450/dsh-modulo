@@ -1,0 +1,125 @@
+import type { ReactElement, ReactNode } from 'react';
+import { beforeEach, expect, test, vi } from 'vitest';
+import type { ArchitectureGraph } from '../../src/contracts/session-architecture.ts';
+import { SessionGraph } from '../../src/client/SessionGraph.tsx';
+
+const hooks = vi.hoisted(() => ({ selected: undefined as string | undefined, stateIndex: 0 }));
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof import('react')>();
+  return {
+    ...react,
+    useId: () => 'graph-test',
+    useRef: () => ({ current: null }),
+    useEffect: () => {},
+    useMemo: <T,>(calculate: () => T) => calculate(),
+    useState: (initial: unknown) => hooks.stateIndex++ === 2
+      ? [hooks.selected, (value: string) => { hooks.selected = value; }]
+      : [initial, () => {}],
+  };
+});
+
+const labels = {
+  graph: 'Architecture graph', modules: 'Modules', details: 'Module details', sourcePaths: 'Source paths',
+  outgoing: 'Depends on', incoming: 'Depended on by', none: 'None', noModules: 'No modules',
+  outgoingRelationships: 'Outgoing relationships', incomingRelationships: 'Incoming relationships',
+  dependency: 'Dependency', association: 'Association', generalization: 'Inheritance', realization: 'Realization',
+  attributes: 'Attributes', operations: 'Operations', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to width',
+};
+const graph: ArchitectureGraph = {
+  modules: [
+    { id: 'orders', name: 'Orders', responsibility: 'Creates orders', sourcePaths: ['src/orders.ts'] },
+    { id: 'payments', name: 'Payments', responsibility: 'Authorizes payments', sourcePaths: ['src/payments.ts'] },
+    { id: 'logs', name: 'Logs', responsibility: 'Records events', sourcePaths: [] },
+  ],
+  dependencies: [{ from: 'orders', to: 'payments' }, { from: 'payments', to: 'orders' }],
+};
+
+type Element = ReactElement<{
+  children?: ReactNode;
+  markerEnd?: string;
+  d?: string;
+  onClick?: () => void;
+  onChange?: (event: { currentTarget: { value: string } }) => void;
+  'data-kind'?: string;
+  'aria-label'?: string;
+  'aria-pressed'?: boolean;
+}>;
+
+function elements(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
+  const element = node as Element;
+  return [element, ...elements(element.props.children)];
+}
+
+function region(node: ReactNode, label: string): Element {
+  const found = elements(node).find(element => element.props['aria-label'] === label);
+  if (!found) throw new Error(`Missing region ${label}`);
+  return found;
+}
+
+function strings(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(strings);
+  if (typeof node === 'string') return [node];
+  if (node !== null && typeof node === 'object' && 'props' in node) return strings((node as Element).props.children);
+  return [];
+}
+
+beforeEach(() => { hooks.selected = undefined; });
+
+function renderGraph(input: ArchitectureGraph) {
+  hooks.stateIndex = 0;
+  return SessionGraph({ graph: input, labels });
+}
+
+test('renders saved module graphs and isolated modules without UML metadata', () => {
+  const diagram = region(renderGraph(graph), labels.graph);
+  expect(elements(diagram).filter(element => element.type === 'button').map(element => element.props['aria-label']))
+    .toEqual(['Orders', 'Payments', 'Logs']);
+  const edges = elements(diagram).filter(element => element.type === 'path' && element.props.markerEnd);
+  expect(edges.map(edge => edge.props['data-kind'])).toEqual(['dependency', 'dependency']);
+});
+
+test('identifies UML realization and exposes members and relationship kinds in details', () => {
+  const input: ArchitectureGraph = {
+    modules: [
+      { ...graph.modules[0]!, uml: { kind: 'class', attributes: ['- count: number'], operations: ['+ submit(): void'] } },
+      { ...graph.modules[1]!, uml: { kind: 'interface', attributes: [], operations: ['+ submit(): void'] } },
+    ],
+    dependencies: [{ from: 'orders', to: 'payments', kind: 'realization' }],
+  };
+  const rendered = renderGraph(input);
+  const edge = elements(region(rendered, labels.graph)).find(element => element.props['data-kind'] === 'realization');
+  expect(edge?.props.markerEnd).toBe('url(#graph-test-realization-true)');
+  expect(strings(region(rendered, labels.details))).toEqual(expect.arrayContaining([
+    'Attributes', '- count: number', 'Operations', '+ submit(): void', 'Outgoing relationships', 'Payments · Realization',
+  ]));
+});
+
+test('selecting a module in the chooser or graph shows the same paths and dependency directions', () => {
+  const input: ArchitectureGraph = { ...graph, dependencies: [{ from: 'orders', to: 'payments' }, { from: 'logs', to: 'orders' }] };
+  const render = () => renderGraph(input);
+  const selectNode = (name: string) => {
+    const button = elements(region(render(), labels.graph)).find(element => element.type === 'button' && element.props['aria-label'] === name);
+    expect(button?.props.onClick).toBeTypeOf('function');
+    button?.props.onClick?.();
+  };
+  const details = () => strings(region(render(), labels.details));
+  const chooseModule = (value: string) => {
+    const chooser = region(render(), labels.modules);
+    expect(chooser.type).toBe('select');
+    chooser.props.onChange?.({ currentTarget: { value } });
+  };
+
+  chooseModule('payments');
+  expect(details()).toContain('Authorizes payments');
+  selectNode('Orders');
+  const fromGraph = details();
+  expect(fromGraph).toEqual(expect.arrayContaining(['Creates orders', 'src/orders.ts']));
+  expect(fromGraph.slice(fromGraph.indexOf(labels.outgoing), fromGraph.indexOf(labels.incoming))).toEqual([labels.outgoing, 'Payments']);
+  expect(fromGraph.slice(fromGraph.indexOf(labels.incoming))).toEqual([labels.incoming, 'Logs']);
+  chooseModule('logs');
+  expect(details()).toContain('Records events');
+  chooseModule('orders');
+  expect(details()).toEqual(fromGraph);
+});

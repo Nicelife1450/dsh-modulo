@@ -1,0 +1,37 @@
+import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const layoutLicense = await readFile(new URL('../node_modules/@dagrejs/dagre/LICENSE', import.meta.url), 'utf8');
+const shared = {
+  absWorkingDir: root,
+  bundle: true,
+  charset: 'utf8',
+  target: 'es2024',
+  sourcemap: 'linked',
+  logLevel: 'info',
+};
+
+await Promise.all([
+  build({
+    ...shared,
+    platform: 'node',
+    format: 'esm',
+    packages: 'external',
+    entryPoints: ['src/host/index.ts'],
+    outfile: 'dist/host.js',
+  }),
+  build({
+    ...shared,
+    platform: 'browser',
+    format: 'cjs',
+    entryPoints: ['src/client/index.tsx'],
+    loader: { '.css': 'text' },
+    external: ['react'],
+    outfile: 'dist/client.js',
+    banner: { js: `/*! Dagre and Graphlib\n${layoutLicense.trimEnd()}\n*/\nwindow.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory(require) {\nconst module = { exports: {} };\nconst exports = module.exports;` },
+    footer: { js: 'return module.exports;\n}});' },
+  }),
+]);

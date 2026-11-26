@@ -1,0 +1,19 @@
+# Dependencies and build output
+/node_modules/
+/dist/
+/coverage/
+/artifacts/
+*.tgz
+
+# Local development tools and state
+/.agents/
+/.specify/
+/.vscode/
+/.idea/
+.env
+.env.*
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db

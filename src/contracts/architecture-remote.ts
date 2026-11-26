@@ -1,0 +1,53 @@
+import type { InvocationDescriptor, RemoteResult, RemoteStreamHandle, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
+import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry/types';
+import { z } from 'zod';
+import { sessionArchitectureSchema } from './session-architecture.ts';
+import type { SessionArchitecture } from './session-architecture.ts';
+
+const packageName = '@local/modulo';
+const service = 'modulo';
+export const architectureRequestSchema = z.strictObject({ sessionId: z.string().trim().min(1) });
+export type ArchitectureRequest = z.infer<typeof architectureRequestSchema>;
+export interface ArchitectureRemote {
+  getArchitecture(request: ArchitectureRequest): Promise<RemoteResult<SessionArchitecture>>;
+  watchArchitecture(request: ArchitectureRequest): RemoteStreamHandle<SessionArchitecture, never>;
+}
+
+function codec(name: string, schema: z.ZodType) {
+  const parse = (value: unknown) => schema.parse(value);
+  return { mode: 'strict' as const, typeSymbol: `${packageName}#${name}`, create: () => ({ parse }),
+    decode: parse, encode: parse, jsonSchema: z.toJSONSchema(schema) };
+}
+
+const methods = ['getArchitecture', 'watchArchitecture'] as const;
+const descriptors = methods.map(method => ({
+  id: `${packageName}#${service}/${method}`,
+  service,
+  namespace: service,
+  method,
+  invocation: { kind: 'direct' },
+  ...(method === 'watchArchitecture' ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
+  parameters: [{ name: 'request', wire: 'request', source: 'json', codec: codec('ArchitectureRequest', architectureRequestSchema) }],
+  result: codec('SessionArchitecture', sessionArchitectureSchema),
+} as const satisfies InvocationDescriptor));
+
+export const TYPERT = {
+  package: packageName,
+  face: 'host',
+  schemas: [],
+  invocations: descriptors,
+  model: {
+    services: [{ key: service, exportName: 'ModuloArchitectureService', tags: [],
+      members: methods.map(name => ({ kind: 'method' as const, name, signature: `${name}(request: ArchitectureRequest)` })), types: [],
+    }],
+    events: [],
+    objects: [],
+  },
+} as const satisfies TypertContribution;
+
+export const MODULO_ARCHITECTURE_CLIENT = { package: packageName, descriptors } as const satisfies TypertRemoteContribution;
+
+declare module '@deepseek-ai/dsh-typert-protocol/types' {
+  interface TypertRemoteNamespaceMap { readonly modulo: ArchitectureRemote }
+  interface RemoteErrorDetailsMap { 'modulo/forbidden': Record<string, never> }
+}

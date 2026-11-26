@@ -1,0 +1,169 @@
+.modulo-session-graph {
+  --modulo-accent: var(--dsw-alias-state-business-primary);
+  --modulo-line: var(--dsw-alias-border-l3);
+  --modulo-muted: var(--dsw-alias-label-secondary);
+  --modulo-paper: var(--dsw-alias-bg-base);
+  --modulo-canvas: var(--dsw-alias-bg-module-platform);
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+.modulo-uml-frame, .modulo-uml-details {
+  border: 1px solid var(--modulo-line);
+  border-radius: 12px;
+  background: var(--modulo-paper);
+  min-width: 0;
+}
+
+.modulo-uml-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.modulo-uml-toolbar h2 { margin: 0; font: inherit; font-weight: 650; }
+
+.modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
+.modulo-uml-tools { flex-wrap: wrap; gap: 8px; }
+.modulo-uml-tools select, .modulo-uml-zoom {
+  height: 32px;
+  border: 1px solid var(--modulo-line);
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.modulo-uml-tools select { max-width: min(15rem, 100%); padding-inline: 8px; }
+.modulo-uml-zoom button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  height: 100%;
+  min-width: 32px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.modulo-uml-zoom button:nth-child(2) { min-width: 48px; font-variant-numeric: tabular-nums; }
+.modulo-uml-zoom button:enabled:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.modulo-uml-zoom button:disabled { opacity: 0.45; cursor: default; }
+.modulo-session-graph :focus-visible { outline: 2px solid var(--modulo-accent); outline-offset: -2px; }
+
+.modulo-uml-viewport {
+  overflow: auto;
+  max-block-size: clamp(15rem, 59vh, 38rem);
+  border-block: 1px solid var(--modulo-line);
+  background-color: var(--modulo-canvas);
+  background-image: radial-gradient(circle at 1px 1px, var(--modulo-line) 0.8px, transparent 1px);
+  background-size: 16px 16px;
+}
+.modulo-uml-plane { overflow: clip; position: relative; margin-inline: auto; }
+.modulo-uml-board { position: absolute; transform-origin: top left; }
+.modulo-uml-wires { position: absolute; inset: 0; pointer-events: none; }
+.modulo-uml-wires > path, .modulo-uml-edge-sample {
+  color: var(--modulo-muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.35;
+  stroke-linejoin: round;
+}
+.modulo-uml-wires > path[data-kind='dependency'], .modulo-uml-wires > path[data-kind='realization'],
+.modulo-uml-edge-sample[data-kind='dependency'], .modulo-uml-edge-sample[data-kind='realization'] { stroke-dasharray: 5 3; }
+.modulo-uml-wires > path[data-active='true'] { color: var(--modulo-accent); stroke-width: 1.9; }
+.modulo-uml-wires marker { color: var(--modulo-muted); }
+.modulo-uml-wires marker[data-active='true'] { color: var(--modulo-accent); }
+.modulo-uml-wires marker path { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.modulo-uml-wires marker path[data-triangle='true'] { fill: var(--modulo-paper); }
+
+.modulo-uml-node {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  border: 0;
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 0 0 0 1px var(--modulo-line);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.modulo-uml-node:hover { box-shadow: inset 0 0 0 1px var(--modulo-muted); }
+.modulo-uml-node[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--modulo-accent); }
+.modulo-uml-node:focus-visible { outline-offset: 3px; }
+.modulo-uml-node-header {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  flex: 0 0 48px;
+  width: 100%;
+  padding: 4px 8px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-block-end: 1px solid var(--modulo-line);
+}
+.modulo-uml-node[aria-pressed='true'] .modulo-uml-node-header {
+  background: color-mix(in srgb, var(--modulo-accent) 10%, transparent);
+}
+.modulo-uml-node-header strong {
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 18px;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modulo-uml-stereotype { color: var(--modulo-muted); font-size: 10px; line-height: 13px; }
+.modulo-uml-members, .modulo-uml-summary {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.modulo-uml-members { min-height: 28px; }
+.modulo-uml-members + .modulo-uml-members { box-shadow: inset 0 1px 0 var(--modulo-line); }
+.modulo-uml-members code, .modulo-uml-remaining {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+.modulo-uml-remaining, .modulo-uml-summary { color: var(--modulo-muted); }
+.modulo-uml-summary > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+.modulo-uml-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 8px 14px;
+  list-style: none;
+  color: var(--modulo-muted);
+  font-size: 12px;
+}
+.modulo-uml-legend li { display: inline-flex; align-items: center; gap: 5px; }
+
+.modulo-uml-details { display: grid; gap: 0.75rem; padding: 0.875rem 0.95rem; overflow-wrap: anywhere; }
+.modulo-uml-details :is(h3, p, dl, dd, ul) { margin: 0; }
+.modulo-uml-details-intro { display: grid; gap: 4px; }
+.modulo-uml-details h3 { font-size: 0.95rem; }
+.modulo-uml-details p { font-size: 0.875rem; }
+.modulo-uml-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0.75rem 1rem; }
+.modulo-uml-details dt { margin-block-end: 3px; color: var(--modulo-muted); font-size: 0.75rem; }
+.modulo-uml-details dd { font-size: 0.8125rem; }
+.modulo-uml-details ul { list-style: none; padding: 0; }
+.modulo-uml-details code { font-size: 0.75rem; }
