@@ -11,14 +11,14 @@
   "modules": [
     {
       "id": "orders",
-      "name": "订单",
-      "responsibility": "创建与查询订单",
+      "name": "OrdersIndex",
+      "responsibility": "Creates and retrieves orders",
       "sourcePaths": ["src/orders/index.ts"]
     },
     {
       "id": "payments",
-      "name": "支付",
-      "responsibility": "执行付款授权",
+      "name": "PaymentsIndex",
+      "responsibility": "Authorizes payments",
       "sourcePaths": ["src/payments/index.ts"]
     }
   ],

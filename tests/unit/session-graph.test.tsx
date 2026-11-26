@@ -38,6 +38,7 @@ type Element = ReactElement<{
   children?: ReactNode;
   markerEnd?: string;
   d?: string;
+  members?: readonly string[];
   onClick?: () => void;
   onChange?: (event: { currentTarget: { value: string } }) => void;
   'data-kind'?: string;
@@ -83,7 +84,14 @@ test('renders saved module graphs and isolated modules without UML metadata', ()
 test('identifies UML realization and exposes members and relationship kinds in details', () => {
   const input: ArchitectureGraph = {
     modules: [
-      { ...graph.modules[0]!, uml: { kind: 'class', attributes: ['- count: number'], operations: ['+ submit(): void'] } },
+      { ...graph.modules[0]!, name: 'host/order-store', uml: {
+        kind: 'class', attributes: ['- readonly Current_Count: number'],
+        operations: [
+          '+ SubmitOrder<T extends (id: string) => void>(handler: T, options?: Map<string, { commit(): void }>, ...ids: string[]): Promise<Order>',
+          '+ findOrder(orderId)',
+          '+ select({ id, options }: Query, limit = pick(1, 2))',
+        ],
+      } },
       { ...graph.modules[1]!, uml: { kind: 'interface', attributes: [], operations: ['+ submit(): void'] } },
     ],
     dependencies: [{ from: 'orders', to: 'payments', kind: 'realization' }],
@@ -91,9 +99,37 @@ test('identifies UML realization and exposes members and relationship kinds in d
   const rendered = renderGraph(input);
   const edge = elements(region(rendered, labels.graph)).find(element => element.props['data-kind'] === 'realization');
   expect(edge?.props.markerEnd).toBe('url(#graph-test-realization-true)');
-  expect(strings(region(rendered, labels.details))).toEqual(expect.arrayContaining([
-    'Attributes', '- count: number', 'Operations', '+ submit(): void', 'Outgoing relationships', 'Payments · Realization',
+  const operations = ['+ submitOrder(handler, options?, ...ids)', '+ findOrder(orderId)', '+ select({…}, limit)'];
+  const details = strings(region(rendered, labels.details));
+  expect(details).toEqual(expect.arrayContaining([
+    'HostOrderStore', 'Attributes', '- currentCount', 'Operations', ...operations,
+    'Outgoing relationships', 'Payments · Realization',
   ]));
+  expect(details.join(' ')).not.toMatch(/number|Promise<Order>|Map<string|commit/);
+  expect(strings(region(rendered, labels.modules))).toEqual(['HostOrderStore', 'Payments']);
+  const card = region(rendered, 'HostOrderStore');
+  expect(card.props['aria-pressed']).toBe(true);
+  expect(elements(card).map(element => element.props.members).filter(Boolean)).toEqual([['- currentCount'], operations]);
+  expect(elements(rendered).some(element => element.type === 'h2')).toBe(false);
+});
+
+test('keeps parameter names for saved signatures with expression defaults or non-identifier method names', () => {
+  const input: ArchitectureGraph = {
+    modules: [{
+      ...graph.modules[0]!,
+      uml: { kind: 'class', attributes: [], operations: [
+        '+ setDelay(enabled = retries < 3, fallback: number = 100)',
+        '+ search(pattern = /a,b/, fallback: string = "all")',
+        '+ "load"(value: string)',
+        '+ [Symbol.iterator](value: number)',
+      ] },
+    }],
+    dependencies: [],
+  };
+  const details = strings(region(renderGraph(input), labels.details));
+  expect(details.slice(details.indexOf(labels.operations) + 1, details.indexOf(labels.outgoing))).toEqual([
+    '+ setDelay(enabled, fallback)', '+ search(pattern, fallback)', '+ "load"(value)', '+ [Symbol.iterator](value)',
+  ]);
 });
 
 test('selecting a module in the chooser or graph shows the same paths and dependency directions', () => {

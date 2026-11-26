@@ -17,19 +17,8 @@
   min-width: 0;
 }
 
-.modulo-uml-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-}
-
-.modulo-uml-toolbar h2 { margin: 0; font: inherit; font-weight: 650; }
-
 .modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
-.modulo-uml-tools { flex-wrap: wrap; gap: 8px; }
+.modulo-uml-tools { flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 14px; }
 .modulo-uml-tools select, .modulo-uml-zoom {
   height: 32px;
   border: 1px solid var(--modulo-line);

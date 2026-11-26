@@ -4,7 +4,10 @@ import type {} from '@deepseek-ai/dsh-session';
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { ZodError } from 'zod';
-import { umlClassifierKinds, umlRelationshipKinds } from '../contracts/session-architecture.ts';
+import {
+  architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
+  architectureOperationsDescription, umlClassifierKinds, umlRelationshipKinds,
+} from '../contracts/session-architecture.ts';
 import type { ArchitectureStore } from './architecture-store.ts';
 
 const graphSchema = {
@@ -16,8 +19,8 @@ const graphSchema = {
       items: {
         type: 'object', additionalProperties: false,
         properties: {
-          id: { type: 'string', required: true, description: 'A unique module ID. Reuse the saved ID for the same module.' },
-          name: { type: 'string', required: true, description: 'Short display name in the user’s language.' },
+          id: { type: 'string', required: true, description: architectureIdDescription },
+          name: { type: 'string', required: true, description: architectureNameDescription },
           responsibility: { type: 'string', required: true, description: 'What the module is responsible for.' },
           sourcePaths: {
             type: 'array', required: true, items: { type: 'string' },
@@ -28,8 +31,8 @@ const graphSchema = {
             description: 'Optional UML classifier. Include verified members when asked for a class diagram.',
             properties: {
               kind: { type: 'string', enum: umlClassifierKinds, required: true },
-              attributes: { type: 'array', items: { type: 'string' }, required: true, description: 'Actual fields, e.g. - count: number. Use [] if absent.' },
-              operations: { type: 'array', items: { type: 'string' }, required: true, description: 'Actual signatures, e.g. + get(id: string): Item. Use [] if absent.' },
+              attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
+              operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
             },
           },
         },
@@ -95,7 +98,7 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
     }));
     yield ctx.tools.register(defineTool({
       name: 'modulo_set_architecture',
-      description: 'Save the complete graph to the current session and update its modulo panel. Use when asked to draw or update the project architecture. Inspect the current project with DSH tools or use the user’s description to identify modules and relationships. For a UML class diagram, use the real class and interface names, record observed attributes and operations, and mark inheritance and realization when they appear in the source.',
+      description: 'Save the complete graph to the current session and update its modulo panel. Use when asked to draw or update the project architecture. Inspect the project or use the user’s architecture description. Follow the source-based naming rules in graph.modules[].name. For a UML class diagram, record verified attributes, operations, and relationships.',
       parameters: { graph: { ...graphSchema, required: true } },
       output: {
         schema: {

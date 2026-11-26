@@ -7,16 +7,20 @@ const sourcePath = z.string().refine(path => !/^[A-Za-z]:|[\\\0]/u.test(path) &&
 
 export const umlClassifierKinds = ['class', 'interface', 'module'] as const;
 export const umlRelationshipKinds = ['dependency', 'association', 'generalization', 'realization'] as const;
+export const architectureIdDescription = 'Stable, unique kebab-case module ID, e.g. host-index. Reuse the saved ID for the same module.';
+export const architectureNameDescription = 'Use an English PascalCase title derived from the main source filename stem (architecture-tools.ts → ArchitectureTools). Qualify common stems with a directory (src/host/index.ts → HostIndex). Derive class and interface titles from their declared identifiers. Record the actual file in sourcePaths.';
+export const architectureAttributesDescription = 'Verified lowerCamelCase attribute names with optional UML visibility, e.g. - currentCount. Omit types and values. Use [] if absent.';
+export const architectureOperationsDescription = 'Verified lowerCamelCase method names with parameter names and optional UML visibility, e.g. + findOrder(orderId). Omit parameter types, default values, and return types. Use [] if absent.';
 
 const umlClassifier = z.strictObject({
   kind: z.enum(umlClassifierKinds).describe('Kind of classifier identified in the source.'),
-  attributes: z.array(nonblank).describe('Observed fields in UML form, e.g. - count: number. Use [] if absent.'),
-  operations: z.array(nonblank).describe('Observed method signatures in UML form, e.g. + get(id: string): Item. Use [] if absent.'),
+  attributes: z.array(nonblank).describe(architectureAttributesDescription),
+  operations: z.array(nonblank).describe(architectureOperationsDescription),
 });
 
 const moduleSchema = z.strictObject({
-  id: nonblank.describe('Stable module ID. Reuse it if the same module appears in the saved graph.'),
-  name: nonblank.describe('Short display name in the user’s language.'),
+  id: nonblank.describe(architectureIdDescription),
+  name: nonblank.describe(architectureNameDescription),
   responsibility: nonblank.describe('What the module is responsible for.'),
   sourcePaths: z.array(sourcePath).describe('Files or directories relative to the current project. Use [] if none are known.'),
   uml: umlClassifier.optional().describe('Optional classifier and observed members for a UML diagram.'),

@@ -33,13 +33,82 @@ function EdgeMarker({ id, triangle, active }: { id: string; triangle: boolean; a
   </marker>;
 }
 
-export function SessionGraph({ graph, labels }: SessionGraphProps) {
+function pascalCase(value: string): string {
+  return value.split(/[\s_./-]+/u).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('') || value;
+}
+
+const parameterDelimiters = new Map([['(', ')'], ['[', ']'], ['{', '}'], ['<', '>']]);
+
+function parameterName(parameter: string): string {
+  const trimmed = parameter.trim();
+  const match = /^(\.\.\.)?\s*([\p{ID_Start}$_][\p{ID_Continue}$]*\??|\{|\[)/u.exec(trimmed);
+  if (!match) return trimmed ? '…' : '';
+  const [, rest = '', name = ''] = match;
+  if (name === '{' || name === '[') return `${rest}${name}…${parameterDelimiters.get(name)}`;
+  return rest + name;
+}
+
+function operationParameters(signature: string): string {
+  const nested: string[] = [];
+  const parameters: string[] = [];
+  let start: number | undefined;
+  let inDefault = false;
+  // Skip quoted text and regex literals so their punctuation cannot split parameters.
+  const tokens = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|(?<=[=([,:!?&|]\s*)\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*|=>|[()[\]{}<>,=]/gu;
+  for (const { 0: token, index } of signature.matchAll(tokens)) {
+    if (nested.length === 0) {
+      if (start === undefined && token === '(') {
+        start = index + 1;
+        continue;
+      }
+      if (start !== undefined && (token === ',' || token === ')')) {
+        const name = parameterName(signature.slice(start, index));
+        if (name) parameters.push(name);
+        if (token === ')') return parameters.join(', ');
+        start = index + 1;
+        inDefault = false;
+        continue;
+      }
+      if (start !== undefined && token === '=') inDefault = true;
+    }
+    // In a default expression a less-than operator does not open a type argument list.
+    if (inDefault && token === '<') continue;
+    const closing = parameterDelimiters.get(token);
+    if (closing) nested.push(closing);
+    else if (token === nested.at(-1)) nested.pop();
+  }
+  return '';
+}
+
+function memberLabel(member: string, operation: boolean): string {
+  const match = /^([+−#~-]\s*)?(\{static\}\s*)?(?:readonly\s+)?([\p{L}$_][\p{L}\p{N}$_-]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\[[^\]\r\n]+\])(\??)/u.exec(member);
+  if (!match) return operation ? '…()' : member;
+  const [prefix, visibility = '', staticMarker = '', identifier = '', optional = ''] = match;
+  const name = /^['"\[]/u.test(identifier) ? identifier :
+    pascalCase(identifier).replace(/^[A-Z]+(?=[A-Z][a-z]|[^A-Za-z]|$)|^\p{Lu}/u, first => first.toLowerCase());
+  const label = `${visibility}${staticMarker}${name}${optional}`;
+  return operation ? `${label}(${operationParameters(member.slice(prefix.length))})` : label;
+}
+
+export function SessionGraph({ graph: savedGraph, labels }: SessionGraphProps) {
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [zoom, setZoom] = useState<number | 'fit'>();
   const [selectedId, select] = useState<string>();
+  const graph = useMemo<ArchitectureGraph>(() => ({
+    ...savedGraph,
+    modules: savedGraph.modules.map(module => ({
+      ...module,
+      name: pascalCase(module.name),
+      uml: module.uml && {
+        ...module.uml,
+        attributes: module.uml.attributes.map(member => memberLabel(member, false)),
+        operations: module.uml.operations.map(member => memberLabel(member, true)),
+      },
+    })),
+  }), [savedGraph]);
   const layout = useMemo(() => layoutArchitecture(graph), [graph]);
   const selected = graph.modules.find(module => module.id === selectedId) ?? graph.modules[0];
 
@@ -84,28 +153,25 @@ export function SessionGraph({ graph, labels }: SessionGraphProps) {
   return <div className="modulo-session-graph">
     <style>{styles}</style>
     <div className="modulo-uml-frame">
-      <div className="modulo-uml-toolbar">
-        <h2>{labels.graph}</h2>
-        <div className="modulo-uml-tools">
-          <select value={selected.id} aria-label={labels.modules} aria-controls={detailId}
-            onChange={event => {
-              const moduleId = event.currentTarget.value;
-              select(moduleId);
-              const node = nodes.find(item => item.module.id === moduleId);
-              if (node) viewport.current?.scrollTo({ left: node.x * scale - 24, top: node.y * scale - 24 });
-            }}>
-            {graph.modules.map(module => <option key={module.id} value={module.id}>{module.name}</option>)}
-          </select>
-          <div className="modulo-uml-zoom">
-            <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= 0.45}
-              onClick={() => setZoom(Math.max(0.45, scale - 0.15))}>−</button>
-            <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => {
-              setZoom('fit');
-              viewport.current?.scrollTo({ top: 0, left: 0 });
-            }}>{Math.round(scale * 100)}%</button>
-            <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= 1.6}
-              onClick={() => setZoom(Math.min(1.6, scale + 0.15))}>+</button>
-          </div>
+      <div className="modulo-uml-tools">
+        <select value={selected.id} aria-label={labels.modules} aria-controls={detailId}
+          onChange={event => {
+            const moduleId = event.currentTarget.value;
+            select(moduleId);
+            const node = nodes.find(item => item.module.id === moduleId);
+            if (node) viewport.current?.scrollTo({ left: node.x * scale - 24, top: node.y * scale - 24 });
+          }}>
+          {graph.modules.map(module => <option key={module.id} value={module.id}>{module.name}</option>)}
+        </select>
+        <div className="modulo-uml-zoom">
+          <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= 0.45}
+            onClick={() => setZoom(Math.max(0.45, scale - 0.15))}>−</button>
+          <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => {
+            setZoom('fit');
+            viewport.current?.scrollTo({ top: 0, left: 0 });
+          }}>{Math.round(scale * 100)}%</button>
+          <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= 1.6}
+            onClick={() => setZoom(Math.min(1.6, scale + 0.15))}>+</button>
         </div>
       </div>
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}>

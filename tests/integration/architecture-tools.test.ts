@@ -88,7 +88,16 @@ test('saves and reads a directed graph through native dispatch in the current DS
     expect(states.map(tool => tool.name)).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
     expect(states[1]?.parameters).toMatchObject({ required: ['graph'], properties: { graph: {
       required: ['modules', 'dependencies'],
-      properties: { dependencies: { items: { required: ['from', 'to'], properties: { to: { description: expect.stringContaining('orders') } } } } },
+      properties: {
+        modules: { items: { properties: {
+          name: { description: expect.stringMatching(/English PascalCase title.*source filename.*sourcePaths/) },
+          uml: { properties: {
+            attributes: { description: expect.stringMatching(/lowerCamelCase.*Omit types/) },
+            operations: { description: expect.stringMatching(/lowerCamelCase.*Omit parameter types.*return types/) },
+          } },
+        } } },
+        dependencies: { items: { required: ['from', 'to'], properties: { to: { description: expect.stringContaining('orders') } } } },
+      },
     } } });
     await expect(call(ctx, current, 'modulo_set_architecture', { graph })).resolves.toMatchObject({
       isError: false, value: { revision: 1, moduleCount: 2, dependencyCount: 1 },

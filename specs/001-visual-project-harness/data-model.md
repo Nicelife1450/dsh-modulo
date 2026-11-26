@@ -19,12 +19,12 @@
 | `ArchitectureGraph.modules` | 必填，模块数组。允许为空。数组中的 `ArchitectureModule.id` 唯一。 |
 | `ArchitectureGraph.dependencies` | 必填，有向依赖数组。允许为空。`from` 与 `to` 的有序组合唯一。 |
 | `ArchitectureModule.id` | 必填，非空标识字符串。去除首尾空白后在图内唯一。同一模块修订时沿用现有 ID。 |
-| `ArchitectureModule.name` | 必填，非空显示名。 |
+| `ArchitectureModule.name` | 必填，英文大驼峰标题。源码模块从主文件名去掉扩展名后转换，例如 `architecture-tools.ts` 对应 `ArchitectureTools`。常见文件名加目录前缀，例如 `host/index.ts` 对应 `HostIndex`。类和接口从源码声明名派生标题。 |
 | `ArchitectureModule.responsibility` | 必填，说明模块用途的非空文本。 |
 | `ArchitectureModule.sourcePaths` | 必填，相对当前会话工作目录的路径数组，可以为空。使用 `/` 分隔的普通相对路径，拒绝绝对路径、盘符前缀、空段、`.`、`..`、NUL 及反斜杠。路径只作展示数据。 |
-| `ArchitectureModule.uml` | 可选，包含 `kind`（`class`、`interface` 或 `module`）、`attributes` 属性签名数组和 `operations` 方法签名数组。签名取自源码。 |
+| `ArchitectureModule.uml` | 可选，包含 `kind`（`class`、`interface` 或 `module`）、`attributes` 属性数组和 `operations` 方法数组。从源码核对成员，属性和方法用小驼峰。属性省略类型，方法保留参数名并省略参数类型、默认值和返回类型。 |
 | `ArchitectureDependency.from` | 必填，关系起点的模块 ID，必须存在于本图。 |
 | `ArchitectureDependency.to` | 必填，关系目标的模块 ID，必须存在于本图，且与 `from` 不同。允许不同模块之间形成依赖环。 |
 | `ArchitectureDependency.kind` | 可选，省略时为 `dependency`。也可取 `association`、`generalization` 或 `realization`。继承指向基类，实现指向接口。 |
 
-浏览器里的节点选中、图或列表焦点和发送按钮的临时状态都随面板使用维护。图的数据契约与示例见[架构数据契约](contracts/project-artifacts.md)。
+浏览器里的节点选中、图或列表焦点和缩放状态都随面板使用维护。图的数据契约与示例见[架构数据契约](contracts/project-artifacts.md)。

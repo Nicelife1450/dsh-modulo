@@ -10,7 +10,7 @@ DSH 的工具注册接口支持为 Agent 提供工具定义和输入约束。工
 
 ## D2 · 原生会话标签和消息通道
 
-`conversation.view` 是会话作用域的列表槽。其条目可获得会话标识和作用域上下文。`conversation.send` 在该作用域取出对应的会话对象，调用同一个原生 `prompt` 并使用 `queue`。面板按钮可直接复用这一条路径。
+`conversation.view` 是会话作用域的列表槽。其条目提供会话标识。Host 通过 `ctx.skills.register` 注册随包 Skill，DSH Web 通过 `skills/list` 发现它。发送 `/modulo-architecture` 时，`dsh-tool-skill` 将说明注入当前会话的模型步骤。
 
 依据 `@deepseek-ai/dsh-client-ui-conversation` 的 `src/client/apply.ts`、`src/client/contract/slots.ts` 与 `src/client/service.ts`。Client 仍由 DSH 模块加载器加载，挂载 Typert 描述符后显式注入对应 `remote.modulo` 服务。会话标签的显示时机沿用 DSH 原生的会话视图。[面板契约](contracts/web-and-agent.md#会话面板)
 

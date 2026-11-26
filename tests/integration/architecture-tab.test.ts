@@ -13,10 +13,10 @@ interface Entry {
   name: string;
   id: string;
   label: string;
-  inject(sessionId: string): { remote: ArchitectureRemote; sendPrompt(text: string): Promise<void> };
+  inject?: unknown;
 }
 
-test('registers only a conversation tab and addresses its native prompt to the given session', async () => {
+test('registers a read-only conversation tab without a conversation send dependency', async () => {
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL('../../src/client/index.tsx', import.meta.url))],
     bundle: true, platform: 'browser', format: 'cjs', write: false,
@@ -30,10 +30,7 @@ test('registers only a conversation tab and addresses its native prompt to the g
       return React;
     },
   });
-  const register = vi.fn<(entry: Entry, component: unknown) => void>();
-  const shop = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
-  const tools = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
-  const unscoped = vi.fn();
+  const register = vi.fn<(entry: Entry, component: (props: { sessionId: string }) => React.ReactElement<{ remote: ArchitectureRemote }>) => void>();
   const empty: SessionArchitecture = { sessionId: 'tools', revision: 0, graph: null };
   const open = vi.fn(async function* () { yield empty; });
   const ctx = new Context();
@@ -41,13 +38,6 @@ test('registers only a conversation tab and addresses its native prompt to the g
     ctx.reflect.provide('connection', { interactions: 'none', rpc: { open } });
     ctx.reflect.provide('locale', { register() {}, bind: () => (key: string) => key });
     ctx.reflect.provide('layout', {});
-    ctx.reflect.provide('conversation', { send: unscoped });
-    ctx.reflect.provide('sessions', {
-      scope(sessionId: string) {
-        if (sessionId !== 'shop' && sessionId !== 'tools') return undefined;
-        return { get: (key: string) => key === 'conversation' ? { send: sessionId === 'shop' ? shop : tools } : undefined };
-      },
-    });
     ctx.reflect.provide('slots', { inject: (_name: string, mount: () => unknown) => mount(), register });
     await ctx.plugin(clientRegistry);
     await ctx.plugin(clientGateway);
@@ -56,18 +46,13 @@ test('registers only a conversation tab and addresses its native prompt to the g
     expect(register).toHaveBeenCalledTimes(1);
     const [entry, component] = register.mock.calls[0]!;
     expect(entry).toMatchObject({ name: 'conversation.view', id: 'modulo', label: 'modulo' });
-    expect(typeof component).toBe('function');
+    expect(entry.inject).toBeUndefined();
     expect(ctx.typert.remotes.list().map(item => item.method)).toEqual(['getArchitecture', 'watchArchitecture']);
-    const view = entry.inject('tools');
+    const view = component({ sessionId: 'tools' }).props;
     const frames: SessionArchitecture[] = [];
     for await (const frame of view.remote.watchArchitecture({ sessionId: 'tools' })) frames.push(frame);
     expect(frames).toEqual([empty]);
     expect(open).toHaveBeenCalledExactlyOnceWith('/api', 'modulo/watchArchitecture', { args: { request: { sessionId: 'tools' } } }, expect.any(AbortSignal), expect.anything());
-    await view.sendPrompt('Draw the project architecture.');
-    expect(tools).toHaveBeenCalledExactlyOnceWith('Draw the project architecture.');
-    expect(shop).not.toHaveBeenCalled();
-    expect(unscoped).not.toHaveBeenCalled();
-    await expect(entry.inject('closed').sendPrompt('Draw the project architecture.')).rejects.toThrow('closed');
     await client.dispose();
     expect(ctx.typert.remotes.list()).toHaveLength(0);
   } finally {
