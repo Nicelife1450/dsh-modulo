@@ -1,6 +1,6 @@
 {
   "name": "@local/modulo",
-  "version": "0.4.5",
+  "version": "0.5.7",
   "private": true,
   "description": "Visualize project architecture in the current DSH Web conversation.",
   "type": "module",
@@ -66,7 +66,6 @@
     }
   },
   "devDependencies": {
-    "@dagrejs/dagre": "3.1.4",
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
     "@deepseek-ai/dsh-api-gateway": "0.2.2-rc.5",
@@ -95,6 +94,7 @@
     "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
     "@types/node": "24.10.1",
     "@types/react": "18.3.27",
+    "elkjs": "0.11.1",
     "esbuild": "0.27.3",
     "react": "18.3.1",
     "typescript": "5.9.3",

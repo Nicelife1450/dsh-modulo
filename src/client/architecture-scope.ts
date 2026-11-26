@@ -1,0 +1,78 @@
+import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
+
+type Module = ArchitectureGraph['modules'][number];
+type Dependency = ArchitectureGraph['dependencies'][number];
+
+export function pascalCase(value: string): string {
+  return value.split(/[\s_./-]+/u).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('') || value;
+}
+
+function relativeTo(path: string, directory: string): string | undefined {
+  if (directory === '.') return path;
+  const prefix = `${directory}/`;
+  return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+}
+
+export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory?: string) {
+  const packages = new Map<string, string>();
+  const external = new Set<string>();
+  const root = graph.sourceRoot;
+  if (root === undefined) return { graph, directory: undefined, packages, external };
+
+  const requested = requestedDirectory !== undefined && relativeTo(requestedDirectory, root) !== undefined &&
+    graph.modules.some(module => relativeTo(module.sourcePaths[0]!, requestedDirectory) !== undefined);
+  const directory = requested ? requestedDirectory : root;
+  const files = new Map(graph.modules.map(module => [module.id, module]));
+  const visible = new Map<string, Module>();
+  const grouped = new Map<string, string>();
+
+  for (const module of graph.modules) {
+    const relativePath = relativeTo(module.sourcePaths[0]!, directory);
+    if (relativePath === undefined) continue;
+    const separator = relativePath.indexOf('/');
+    if (separator < 0) {
+      visible.set(module.id, module);
+      grouped.set(module.id, module.id);
+      continue;
+    }
+    const name = relativePath.slice(0, separator);
+    const path = directory === '.' ? name : `${directory}/${name}`;
+    const id = `package:${path}`;
+    if (!visible.has(id)) {
+      visible.set(id, { id, name: pascalCase(name), responsibility: '', sourceDirectory: path, sourcePaths: [] });
+      packages.set(id, path);
+    }
+    grouped.set(module.id, id);
+  }
+
+  const dependencies = new Map<string, Dependency>();
+  for (const edge of graph.dependencies) {
+    const from = grouped.get(edge.from);
+    if (from === undefined) continue;
+    let to = grouped.get(edge.to);
+    if (to === undefined && directory !== root) {
+      const file = files.get(edge.to);
+      if (file !== undefined) {
+        to = file.id;
+        visible.set(to, file);
+        external.add(to);
+      }
+    }
+    if (to === undefined || from === to) continue;
+    const kind = from === edge.from && to === edge.to ? edge.kind : undefined;
+    dependencies.set(JSON.stringify([from, to]), { from, to, ...(kind === undefined ? {} : { kind }) });
+  }
+
+  return { graph: { modules: [...visible.values()], dependencies: [...dependencies.values()] }, directory, packages, external };
+}
+
+export function scopeBreadcrumb(root: string, directory: string): string[] {
+  const subdirectory = relativeTo(directory, root);
+  if (subdirectory === undefined || root === directory) return [root];
+  const paths = [root];
+  for (const part of subdirectory.split('/')) {
+    const parent = paths.at(-1)!;
+    paths.push(parent === '.' ? part : `${parent}/${part}`);
+  }
+  return paths;
+}

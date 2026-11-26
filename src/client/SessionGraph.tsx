@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/session-architecture.ts';
-import { layoutArchitecture } from './architecture-layout.ts';
+import { memberPreviewLimit, packageTabHeight, packageTabWidth } from './architecture-layout.ts';
+import { useArchitectureLayout } from './use-architecture-layout.ts';
+import { pascalCase, projectArchitecture, scopeBreadcrumb } from './architecture-scope.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 import styles from './session-graph.css';
 
@@ -8,7 +10,7 @@ type Relationship = typeof umlRelationshipKinds[number];
 
 type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
   'outgoingRelationships' | 'incomingRelationships' | 'none' | 'noModules' | 'attributes' | 'operations' |
-  'zoomIn' | 'zoomOut' | 'fit' | Relationship;
+  'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'enterPackage' | 'externalFile' | 'package' | 'workspace' | 'layoutPending' | 'layoutFailed' | Relationship;
 
 export type SessionGraphLabels = Readonly<Record<Label, string>>;
 
@@ -18,12 +20,11 @@ export interface SessionGraphProps {
   readonly sourceNavigation: SourceNavigation;
 }
 
-const previewLimit = 3;
-
 function MemberPreview({ members, label }: { members: readonly string[]; label: string }) {
-  const remaining = members.length - previewLimit;
+  if (!members.length) return null;
+  const remaining = members.length - memberPreviewLimit;
   return <span className="modulo-uml-members" aria-label={label}>
-    {members.slice(0, previewLimit).map((member, index) => <code key={index} title={member}>{member}</code>)}
+    {members.slice(0, memberPreviewLimit).map((member, index) => <code key={index} title={member}>{member}</code>)}
     {remaining > 0 && <span className="modulo-uml-remaining">+{remaining}</span>}
   </span>;
 }
@@ -33,10 +34,6 @@ function EdgeMarker({ id, triangle, active }: { id: string; triangle: boolean; a
     markerUnits="userSpaceOnUse" orient="auto" data-active={active}>
     <path d={triangle ? 'M 1 1 L 11 6 L 1 11 Z' : 'M 3 2 L 11 6 L 3 10'} data-triangle={triangle} />
   </marker>;
-}
-
-function pascalCase(value: string): string {
-  return value.split(/[\s_./-]+/u).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('') || value;
 }
 
 const parameterDelimiters = new Map([['(', ')'], ['[', ']'], ['{', '}'], ['<', '>']]);
@@ -96,13 +93,16 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
-  const [viewportWidth, setViewportWidth] = useState(0);
+  const viewedScope = useRef<{ directory?: string }>();
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState<number | 'fit'>();
   const [selectedId, select] = useState<string>();
   const [failedSource, setFailedSource] = useState<{ moduleId: string; path: string }>();
+  const [requestedDirectory, setDirectory] = useState<string>();
+  const scope = useMemo(() => projectArchitecture(savedGraph, requestedDirectory), [savedGraph, requestedDirectory]);
   const graph = useMemo<ArchitectureGraph>(() => ({
-    ...savedGraph,
-    modules: savedGraph.modules.map(module => ({
+    ...scope.graph,
+    modules: scope.graph.modules.map(module => ({
       ...module,
       name: pascalCase(module.name),
       uml: module.uml && {
@@ -111,36 +111,78 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
         operations: module.uml.operations.map(member => memberLabel(member, true)),
       },
     })),
-  }), [savedGraph]);
-  const layout = useMemo(() => layoutArchitecture(graph), [graph]);
+  }), [scope]);
+  const layout = useArchitectureLayout(graph, scope.packages, scope.directory);
+  const ready = layout && layout !== 'failed' ? layout : undefined;
+
+  useEffect(() => {
+    if (requestedDirectory !== undefined && requestedDirectory !== scope.directory) setDirectory(undefined);
+  }, [requestedDirectory, scope.directory]);
   const selected = graph.modules.find(module => module.id === selectedId) ?? graph.modules[0];
+  const fittedZoom = ready && viewportSize.width
+    ? Math.min(1, viewportSize.width / ready.width, viewportSize.height / ready.height) : 1;
+  const scale = zoom === 'fit' ? fittedZoom : zoom ?? Math.max(0.72, fittedZoom);
 
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
-    const resize = () => setViewportWidth(element.clientWidth);
-    resize();
+    const resize = () => {
+      const width = element.clientWidth;
+      const maxHeight = Number.parseFloat(getComputedStyle(element).maxBlockSize);
+      const height = Number.isFinite(maxHeight) ? Math.max(1, maxHeight - 2) : Infinity;
+      setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    };
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener('resize', resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+    };
   }, [Boolean(selected)]);
+
+  useEffect(() => {
+    const element = viewport.current;
+    const node = ready?.nodes.find(item => item.module === selected);
+    if (!element || !node || !viewportSize.width || (viewedScope.current && viewedScope.current.directory === scope.directory)) return;
+    viewedScope.current = { directory: scope.directory };
+    const left = Math.min(node.x * scale - 12, (node.x + node.width) * scale + 12 - element.clientWidth);
+    const top = Math.min(node.y * scale - 12, (node.y + node.height) * scale + 12 - element.clientHeight);
+    element.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) });
+  }, [ready, selected, scope.directory, scale, viewportSize.width]);
 
   if (!selected) return <p>{labels.noModules}</p>;
 
-  const { nodes, edges, width, height } = layout;
-  const fittedZoom = Math.min(1, viewportWidth > 0 ? viewportWidth / width : 1);
-  const scale = zoom === 'fit' ? fittedZoom : zoom ?? Math.max(0.72, fittedZoom);
-  const relations = Array.from(new Set(edges.map(edge => edge.kind ?? 'dependency')));
+  const breadcrumbs = savedGraph.sourceRoot !== undefined && scope.directory !== undefined
+    ? scopeBreadcrumb(savedGraph.sourceRoot, scope.directory) : [];
+  const selectedPackage = scope.packages.get(selected.id);
+  const selectedOutside = scope.external.has(selected.id);
+  const nameCounts = new Map<string, number>();
+  for (const { name } of graph.modules) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const names = new Map(graph.modules.map(module => {
+    const path = scope.packages.has(module.id) ? `${module.sourceDirectory}/` : module.sourcePaths[0];
+    const qualify = scope.external.has(module.id) || (nameCounts.get(module.name) ?? 0) > 1;
+    return [module.id, qualify && path ? `${module.name} · ${path}` : module.name];
+  }));
+  const relations = Array.from(new Set(graph.dependencies.map(edge => edge.kind ?? 'dependency')));
   const related = (edge: { from: string; to: string }) => edge.from === selected.id || edge.to === selected.id;
   const marker = (kind: Relationship, active: boolean) => `${id}-${kind}-${active}`;
+  const routes = ready?.edges ?? [];
   // Paint highlighted relationships last so they stay legible at crossings.
-  const orderedEdges = [...edges.filter(edge => !related(edge)), ...edges.filter(related)];
-  const names = new Map(graph.modules.map(module => [module.id, module.name]));
-  const outgoing = edges.filter(edge => edge.from === selected.id);
-  const incoming = edges.filter(edge => edge.to === selected.id);
+  const orderedEdges = [...routes.filter(edge => !related(edge)), ...routes.filter(related)];
+  const outgoing = graph.dependencies.filter(edge => edge.from === selected.id);
+  const incoming = graph.dependencies.filter(edge => edge.to === selected.id);
   const hasTypedRelationships = [...outgoing, ...incoming].some(edge => edge.kind && edge.kind !== 'dependency');
   const relationshipText = (moduleId: string, kind: Relationship = 'dependency') => hasTypedRelationships
     ? `${names.get(moduleId)} · ${labels[kind]}` : names.get(moduleId)!;
+  function enterDirectory(directory: string): void {
+    setDirectory(directory);
+    select(undefined);
+    setFailedSource(undefined);
+    viewport.current?.scrollTo({ left: 0, top: 0 });
+    viewport.current?.focus({ preventScroll: true });
+  }
+
   function showSource(moduleId: string, path: string): void {
     try {
       sourceNavigation.open(path);
@@ -164,7 +206,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   const fields = [
     ...(selected.sourceDirectory === undefined ? [] : [{ label: labels.sourceDirectory,
       entries: [selected.sourceDirectory], code: true }]),
-    { label: labels.sourcePaths, entries: selected.sourcePaths, render: renderSourcePath },
+    ...(selectedPackage === undefined ? [{ label: labels.sourcePaths, entries: selected.sourcePaths, render: renderSourcePath }] : []),
     ...(selected.uml ? [
       { label: labels.attributes, entries: selected.uml.attributes, code: true },
       { label: labels.operations, entries: selected.uml.operations, code: true },
@@ -179,15 +221,25 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
     <style>{styles}</style>
     <div className="modulo-uml-frame">
       <div className="modulo-uml-tools">
+        {breadcrumbs.length > 0 && <nav className="modulo-scope" aria-label={labels.scope}>
+          <ol>{breadcrumbs.map((path, index) => {
+            const label = path === '.' ? labels.workspace : index === 0 ? path : path.split('/').at(-1);
+            return <li key={path}>{index === breadcrumbs.length - 1
+              ? <span aria-current="location">{label}</span>
+              : <button type="button" onClick={() => enterDirectory(path)}>{label}</button>}</li>;
+          })}</ol>
+        </nav>}
         <select value={selected.id} aria-label={labels.modules} aria-controls={detailId}
           onChange={event => {
             const moduleId = event.currentTarget.value;
             select(moduleId);
-            const node = nodes.find(item => item.module.id === moduleId);
+            const node = ready?.nodes.find(item => item.module.id === moduleId);
             if (node) viewport.current?.scrollTo({ left: node.x * scale - 24, top: node.y * scale - 24 });
           }}>
-          {graph.modules.map(module => <option key={module.id} value={module.id}>{module.name}</option>)}
+          {graph.modules.map(module => <option key={module.id} value={module.id}>{names.get(module.id)}</option>)}
         </select>
+        {selectedPackage && <button type="button" className="modulo-enter-package"
+          onClick={() => enterDirectory(selectedPackage)}>{labels.enterPackage}</button>}
         <div className="modulo-uml-zoom">
           <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= 0.45}
             onClick={() => setZoom(Math.max(0.45, scale - 0.15))}>−</button>
@@ -200,9 +252,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
         </div>
       </div>
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}>
-        <div className="modulo-uml-plane" style={{ width: Math.ceil(width * scale), height: Math.ceil(height * scale) }}>
-          <div className="modulo-uml-board" style={{ width, height, transform: `scale(${scale})` }}>
-            <svg className="modulo-uml-wires" width={width} height={height} aria-hidden="true" focusable="false">
+        {ready ? <div className="modulo-uml-plane" style={{ width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) }}>
+          <div className="modulo-uml-board" style={{ width: ready.width, height: ready.height, transform: `scale(${scale})` }}>
+            <svg className="modulo-uml-wires" width={ready.width} height={ready.height} aria-hidden="true" focusable="false">
               <defs>{relations.flatMap(kind => [false, true].map(active => <EdgeMarker
                 key={marker(kind, active)} id={marker(kind, active)} active={active}
                 triangle={kind === 'generalization' || kind === 'realization'} />))}</defs>
@@ -213,27 +265,43 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
                   markerEnd={`url(#${marker(kind, active)})`} />;
               })}
             </svg>
-            {nodes.map(({ module, x, y, width: cardWidth, height: cardHeight }) => {
+            {ready.nodes.map(({ module, x, y, width: cardWidth, height: cardHeight }) => {
+              const packagePath = scope.packages.get(module.id);
+              const outside = scope.external.has(module.id);
               const primaryPath = module.sourceDirectory === undefined && module.sourcePaths.length === 1
                 ? module.sourcePaths[0] : undefined;
-              const title = primaryPath ? `${module.name}\n${labels.openSourceHint} ${primaryPath}` : module.name;
+              const target = packagePath ?? primaryPath;
+              const title = target ? `${module.name}\n${labels.openSourceHint} ${target}` : module.name;
               return <button key={module.id} type="button"
-                className="modulo-uml-node" title={title} aria-label={module.name} aria-controls={detailId}
+                className="modulo-uml-node" data-package={packagePath !== undefined} data-external={outside}
+                title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
+                aria-description={packagePath ? labels.package : undefined} aria-controls={detailId}
                 aria-pressed={selected.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
                 onClick={() => select(module.id)}
-                onDoubleClick={primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
-                <span className="modulo-uml-node-header">
-                  {module.uml?.kind !== 'class' && <span className="modulo-uml-stereotype">«{module.uml?.kind ?? 'module'}»</span>}
-                  <strong>{module.name}</strong>
-                </span>
-                {module.uml ? <>
-                  <MemberPreview label={labels.attributes} members={module.uml.attributes} />
-                  <MemberPreview label={labels.operations} members={module.uml.operations} />
-                </> : <span className="modulo-uml-summary"><span>{module.responsibility}</span></span>}
+                onDoubleClick={packagePath ? () => enterDirectory(packagePath) :
+                  primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
+                {packagePath ? <span className="modulo-uml-package" style={{ paddingTop: packageTabHeight }}>
+                  <span className="modulo-uml-package-tab" style={{ width: packageTabWidth, height: packageTabHeight + 1 }} aria-hidden="true" />
+                  <span className="modulo-uml-package-body"><strong>{module.name}</strong></span>
+                </span> : <>
+                  <span className="modulo-uml-node-header">
+                    {outside || module.uml?.kind !== 'class' ? <span className="modulo-uml-stereotype">
+                      {module.uml?.kind !== 'class' && `«${module.uml?.kind ?? 'module'}»`}
+                      {outside && (module.uml?.kind === 'class' ? labels.externalFile : ` · ${labels.externalFile}`)}
+                    </span> : null}
+                    <strong>{module.name}</strong>
+                  </span>
+                  {module.uml ? <>
+                    <MemberPreview label={labels.attributes} members={module.uml.attributes} />
+                    <MemberPreview label={labels.operations} members={module.uml.operations} />
+                  </> : <span className="modulo-uml-summary"><span>{module.responsibility}</span></span>}
+                </>}
               </button>;
             })}
           </div>
-        </div>
+        </div> : <p className="modulo-layout-status" role={layout === 'failed' ? 'alert' : 'status'}>
+          {layout === 'failed' ? labels.layoutFailed : labels.layoutPending}
+        </p>}
       </div>
       {relations.length > 0 && <ul className="modulo-uml-legend">
         {relations.map(kind => <li key={kind}>
@@ -247,7 +315,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
     <section id={detailId} className="modulo-uml-details" aria-label={labels.details} aria-live="polite">
       <div className="modulo-uml-details-intro">
         <h3>{selected.name}</h3>
-        <p>{selected.responsibility}</p>
+        {selected.responsibility && <p>{selected.responsibility}</p>}
+        {selectedOutside && <p className="modulo-uml-stereotype">{labels.externalFile}</p>}
       </div>
       <dl>
         {fields.map(({ label, entries, code, render }) => <div key={label}>

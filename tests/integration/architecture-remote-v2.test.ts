@@ -47,7 +47,7 @@ it('exposes only read endpoints to the authorized browser and publishes full ses
     const stream = (await gateway.stream(watch))[Symbol.asyncIterator]();
     expect((await stream.next()).value).toEqual(empty);
     const next = stream.next();
-    const saved = await store.save('current', sessionGraph);
+    const saved = await store.save('current', { ...sessionGraph, sourceRoot: 'src' });
     expect((await next).value).toEqual(saved);
     await stream.return?.();
     const reconnected = (await gateway.stream(watch))[Symbol.asyncIterator]();

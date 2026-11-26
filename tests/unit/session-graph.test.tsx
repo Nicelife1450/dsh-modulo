@@ -4,7 +4,15 @@ import type { ArchitectureGraph } from '../../src/contracts/session-architecture
 import { SessionGraph } from '../../src/client/SessionGraph.tsx';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
-const hooks = vi.hoisted(() => ({ selected: undefined as string | undefined, stateIndex: 0 }));
+vi.mock('../../src/client/use-architecture-layout.ts', () => ({
+  useArchitectureLayout: (input: ArchitectureGraph) => ({
+    nodes: input.modules.map((module, index) => ({ module, x: 0, y: index * 128, width: 240, height: 88 })),
+    edges: input.dependencies.map(edge => ({ ...edge, path: 'M 0 0 L 0 12' })),
+    width: 240, height: input.modules.length * 128,
+  }),
+}));
+
+const hooks = vi.hoisted(() => ({ selected: undefined as string | undefined, directory: undefined as string | undefined, stateIndex: 0 }));
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>();
   return {
@@ -13,9 +21,13 @@ vi.mock('react', async importOriginal => {
     useRef: () => ({ current: null }),
     useEffect: () => {},
     useMemo: <T,>(calculate: () => T) => calculate(),
-    useState: (initial: unknown) => hooks.stateIndex++ === 2
-      ? [hooks.selected, (value: string) => { hooks.selected = value; }]
-      : [initial, () => {}],
+    useState: (initial: unknown) => {
+      switch (hooks.stateIndex++) {
+        case 2: return [hooks.selected, (value: string | undefined) => { hooks.selected = value; }];
+        case 4: return [hooks.directory, (value: string) => { hooks.directory = value; }];
+        default: return [initial, () => {}];
+      }
+    },
   };
 });
 
@@ -25,7 +37,9 @@ const labels = {
   outgoing: 'Depends on', incoming: 'Depended on by', none: 'None', noModules: 'No modules',
   outgoingRelationships: 'Outgoing relationships', incomingRelationships: 'Incoming relationships',
   dependency: 'Dependency', association: 'Association', generalization: 'Inheritance', realization: 'Realization',
-  attributes: 'Attributes', operations: 'Operations', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to width',
+  attributes: 'Attributes', operations: 'Operations', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit diagram',
+  layoutPending: 'Laying out the diagram…', layoutFailed: 'Could not lay out the diagram.',
+  scope: 'Architecture location', enterPackage: 'Open package', package: 'Package', externalFile: 'Outside this package', workspace: 'Workspace',
 };
 const graph: ArchitectureGraph = {
   modules: [
@@ -46,6 +60,9 @@ type Element = ReactElement<{
   onDoubleClick?: () => void;
   onChange?: (event: { currentTarget: { value: string } }) => void;
   'data-kind'?: string;
+  'data-package'?: boolean;
+  'data-external'?: boolean;
+  'aria-current'?: string;
   'aria-label'?: string;
   'aria-pressed'?: boolean;
 }>;
@@ -70,7 +87,10 @@ function strings(node: ReactNode): string[] {
   return [];
 }
 
-beforeEach(() => { hooks.selected = undefined; });
+beforeEach(() => {
+  hooks.selected = undefined;
+  hooks.directory = undefined;
+});
 
 function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn()) {
   hooks.stateIndex = 0;
@@ -105,6 +125,43 @@ test('opens detail links and double-clicked nodes through the session sidebar', 
     ['shop', links[0]!.props.href, { destination: 'sidebar' }],
     ['shop', 'dsh-resource://file/session/shop/src/payments.ts', { destination: 'sidebar' }],
   ]);
+});
+
+test('opens nested packages, distinguishes external files, and returns through breadcrumbs', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [
+      { ...graph.modules[0]!, sourcePaths: ['src/client/orders/index.ts'] },
+      { ...graph.modules[1]!, sourcePaths: ['src/host/payments.ts'] },
+      { ...graph.modules[2]!, sourcePaths: ['src/architecture-skill.ts'] },
+    ],
+    dependencies: [{ from: 'orders', to: 'payments' }],
+  };
+  const openResourceIn = vi.fn();
+  const render = () => renderGraph(input, openResourceIn);
+  const nodes = (tree: ReactElement) => elements(region(tree, labels.graph)).filter(element => element.type === 'button');
+  let tree = render();
+  expect(nodes(tree).map(node => node.props['aria-label'])).toEqual(['Client', 'Host', 'Logs']);
+  const client = nodes(tree)[0]!;
+  expect(client.props['data-package']).toBe(true);
+  client.props.onDoubleClick?.();
+  tree = render();
+  const [orders, payments] = nodes(tree);
+  expect(orders?.props['data-package']).toBe(true);
+  expect(payments?.props['data-external']).toBe(true);
+  const enterOrders = elements(tree).find(element => element.type === 'button' && element.props.children === labels.enterPackage);
+  expect(enterOrders).toBeDefined();
+  enterOrders?.props.onClick?.();
+  tree = render();
+  expect(nodes(tree)[0]?.props).toMatchObject({ 'aria-label': 'Orders', 'data-package': false, 'data-external': false });
+  expect(openResourceIn).not.toHaveBeenCalled();
+  nodes(tree)[1]?.props.onDoubleClick?.();
+  expect(openResourceIn).toHaveBeenCalledExactlyOnceWith('shop', 'dsh-resource://file/session/shop/src/host/payments.ts',
+    { destination: 'sidebar' });
+  const crumbs = elements(region(tree, labels.scope));
+  expect(crumbs.find(element => element.props['aria-current'] === 'location')?.props.children).toBe('orders');
+  crumbs.find(element => element.type === 'button' && element.props.children === 'src')?.props.onClick?.();
+  expect(nodes(render()).map(node => node.props['aria-label'])).toEqual(['Client', 'Host', 'Logs']);
 });
 
 test('renders saved module graphs and isolated modules without UML metadata', () => {

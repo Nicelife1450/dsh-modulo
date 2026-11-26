@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-const layoutLicense = await readFile(new URL('../node_modules/@dagrejs/dagre/LICENSE', import.meta.url), 'utf8');
+const layoutLicense = await readFile(new URL('../node_modules/elkjs/LICENSE.md', import.meta.url), 'utf8');
+const layoutSource = `https://github.com/kieler/elkjs/tree/${manifest.devDependencies.elkjs}`;
 const shared = {
   absWorkingDir: root,
   bundle: true,
@@ -27,11 +28,12 @@ await Promise.all([
     ...shared,
     platform: 'browser',
     format: 'cjs',
+    minify: true,
     entryPoints: ['src/client/index.tsx'],
     loader: { '.css': 'text' },
     external: ['react'],
     outfile: 'dist/client.js',
-    banner: { js: `/*! Dagre and Graphlib\n${layoutLicense.trimEnd()}\n*/\nwindow.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory(require) {\nconst module = { exports: {} };\nconst exports = module.exports;` },
+    banner: { js: `/*! elkjs\nSource: ${layoutSource}\n${layoutLicense.trimEnd()}\n*/\nwindow.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory(require) {\nconst module = { exports: {} };\nconst exports = module.exports;` },
     footer: { js: 'return module.exports;\n}});' },
   }),
 ]);

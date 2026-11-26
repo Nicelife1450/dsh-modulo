@@ -16,13 +16,14 @@
 
 | 字段 | 类型与约束 |
 | --- | --- |
-| `ArchitectureGraph.modules` | 必填，模块数组。允许为空。数组中的 `ArchitectureModule.id` 唯一。 |
+| `ArchitectureGraph.sourceRoot` | 新写入必填。实际存在的工作区相对目录，工作区根用 `.`。非空图至少有一个文件位于其下。旧图缺少此字段时仍可读取。 |
+| `ArchitectureGraph.modules` | 必填，文件节点数组，可为空。每个 ID 和每个源文件在图内唯一。 |
 | `ArchitectureGraph.dependencies` | 必填，有向依赖数组。允许为空。`from` 与 `to` 的有序组合唯一。 |
-| `ArchitectureModule.id` | 必填，非空标识字符串。去除首尾空白后在图内唯一。同一模块修订时沿用现有 ID。 |
+| `ArchitectureModule.id` | 必填，小写 kebab-case。文件节点修订时沿用现有 ID。 |
 | `ArchitectureModule.name` | 必填，英文大驼峰标题。源码模块从主文件名去掉扩展名后转换，例如 `architecture-tools.ts` 对应 `ArchitectureTools`。常见文件名加目录前缀，例如 `host/index.ts` 对应 `HostIndex`。类和接口从源码声明名派生标题。 |
 | `ArchitectureModule.responsibility` | 必填，说明模块用途的非空文本。 |
-| `ArchitectureModule.sourcePaths` | 必填，当前会话工作区内实际存在的相对文件路径，可以为空。使用 `/` 分隔，保存时检查文件类型和归属。路径在详情中可点击打开。 |
-| `ArchitectureModule.sourceDirectory` | 多文件模块必填。一个包含所有列出文件的工作区相对目录，工作区根目录用 `.`。目录在详情中以纯文本显示。 |
+| `ArchitectureModule.sourcePaths` | 必填，恰好一条当前会话工作区内实际存在的相对文件路径。使用 `/` 分隔，保存时检查文件类型和归属。 |
+| `ArchitectureModule.sourceDirectory` | 旧版图可读字段。新版的包路径由文件路径推导。 |
 | `ArchitectureModule.uml` | 可选，包含 `kind`（`class`、`interface` 或 `module`）、`attributes` 属性数组和 `operations` 方法数组。从源码核对成员，属性和方法用小驼峰。属性省略类型，方法保留参数名并省略参数类型、默认值和返回类型。 |
 | `ArchitectureDependency.from` | 必填，关系起点的模块 ID，必须存在于本图。 |
 | `ArchitectureDependency.to` | 必填，关系目标的模块 ID，必须存在于本图，且与 `from` 不同。允许不同模块之间形成依赖环。 |

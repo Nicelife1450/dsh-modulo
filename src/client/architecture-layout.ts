@@ -1,124 +1,122 @@
-import { graphlib, layout } from '@dagrejs/dagre';
-import type { EdgeLabel, GraphLabel, NodeLabel } from '@dagrejs/dagre';
+import elkBundle from 'elkjs/lib/elk.bundled.js';
+import type { ELK, ELKConstructorArguments, ElkNode, ElkPoint } from 'elkjs';
 import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
 
 type ArchitectureModule = ArchitectureGraph['modules'][number];
 type ArchitectureEdge = ArchitectureGraph['dependencies'][number];
-type Point = { x: number; y: number };
-
-type LayoutNode = Point & { module: ArchitectureModule; width: number; height: number };
+type LayoutNode = ElkPoint & { module: ArchitectureModule; width: number; height: number };
 type LayoutEdge = ArchitectureEdge & { path: string };
-type Port = { point: Point; guide: Point };
 
-const margin = 28;
-const nodeWidth = 180;
-const portInset = 9;
-const preferredPortGap = 11;
-
-function compartmentHeight(members: readonly string[]): number {
-  const lines = Math.min(3, members.length) + Number(members.length > 3);
-  return 12 + 16 * Math.max(1, lines);
-}
-
-function cardHeight({ uml }: ArchitectureModule): number {
-  if (!uml) return 90;
-  return 48 + compartmentHeight(uml.attributes) + compartmentHeight(uml.operations);
-}
-
-function distributePorts(node: LayoutNode, ports: readonly Port[]): void {
-  const left: Port[] = [];
-  const right: Port[] = [];
-  const top: Port[] = [];
-  const bottom: Port[] = [];
-  for (const port of ports) {
-    const { point, guide } = port;
-    // At a corner, follow the approach to keep the last segment outside the card.
-    if (point.x <= node.x + 0.001 && guide.x < node.x) left.push(port);
-    else if (point.x >= node.x + node.width - 0.001 && guide.x > node.x + node.width) right.push(port);
-    else if (point.y <= node.y + 0.001) top.push(port);
-    else bottom.push(port);
-  }
-  spread(left, 'y', node.y, node.height);
-  spread(right, 'y', node.y, node.height);
-  spread(top, 'x', node.x, node.width);
-  spread(bottom, 'x', node.x, node.width);
-}
-
-function spread(ports: Port[], axis: keyof Point, origin: number, length: number): void {
-  if (ports.length === 0) return;
-  ports.sort((a, b) => a.point[axis] - b.point[axis] || a.guide[axis] - b.guide[axis]);
-  const start = origin + portInset;
-  const end = origin + length - portInset;
-  const gap = Math.min(preferredPortGap, (end - start) / Math.max(1, ports.length - 1));
-  let minimum = start;
-  for (const [index, { point }] of ports.entries()) {
-    const remaining = ports.length - 1 - index;
-    point[axis] = Math.max(minimum, Math.min(point[axis], end - remaining * gap));
-    minimum = point[axis] + gap;
-  }
-}
-
-export function layoutArchitecture(graph: ArchitectureGraph): {
+export interface ArchitectureLayout {
   nodes: LayoutNode[];
   edges: LayoutEdge[];
   width: number;
   height: number;
-} {
-  if (graph.modules.length === 0) return { nodes: [], edges: [], width: margin * 2, height: margin * 2 };
+}
 
-  const ranked = new graphlib.Graph<GraphLabel, NodeLabel, EdgeLabel>().setGraph({
-    rankdir: 'LR', ranksep: 48, nodesep: 38, edgesep: 28, marginx: margin, marginy: margin,
+const margin = 28;
+const overviewPortSpacing = 10;
+export const packageTabWidth = 54;
+export const packageTabHeight = 9;
+export const memberPreviewLimit = 3;
+
+// The bundled CommonJS entry exports the constructor as module.exports.
+const Elk = elkBundle as unknown as new (options: ELKConstructorArguments) => ELK;
+let engine: ELK | undefined;
+
+function compartmentHeight(members: readonly string[]): number {
+  if (!members.length) return 0;
+  const lines = Math.min(memberPreviewLimit, members.length) + Number(members.length > memberPreviewLimit);
+  return 12 + 16 * lines;
+}
+
+function cardSize({ uml }: ArchitectureModule, isPackage: boolean, alignColumns: boolean): { width: number; height: number } {
+  if (isPackage && !alignColumns) return { width: 166, height: 58 };
+  const height = isPackage ? 58 : uml ? 44 + compartmentHeight(uml.attributes) + compartmentHeight(uml.operations) : 88;
+  return { width: 240, height: alignColumns ? Math.max(72, height) : height };
+}
+
+function packageAnchor(node: LayoutNode, point: ElkPoint): ElkPoint {
+  // ELK sees a rectangle. Map north ports to the painted tab or shoulder.
+  if (Math.abs(point.y - node.y) > 0.001) return point;
+  if (point.x <= node.x + packageTabWidth) return point;
+  return { x: point.x, y: node.y + packageTabHeight };
+}
+
+export async function layoutArchitecture(graph: ArchitectureGraph, packages: ReadonlyMap<string, string> = new Map()): Promise<ArchitectureLayout> {
+  if (!graph.modules.length) return { nodes: [], edges: [], width: margin * 2, height: margin * 2 };
+
+  const ids = new Map(graph.modules.map((module, index) => [module.id, `node-${index}`]));
+  const targets = new Map<string, number>();
+  const sources = new Map<string, number>();
+  for (const { from, to } of graph.dependencies) {
+    sources.set(from, (sources.get(from) ?? 0) + 1);
+    targets.set(to, (targets.get(to) ?? 0) + 1);
+  }
+  // Use the equal-width grid for small, two-layer package views. Larger diagrams
+  // benefit from ELK's edge-aware placement and narrower package cards.
+  const alignColumns = packages.size > 0 && targets.size > 0 &&
+    Math.max(targets.size, graph.modules.length - targets.size) <= 4 &&
+    graph.dependencies.every(edge => !targets.has(edge.from));
+  engine ??= new Elk({ algorithms: ['layered'] });
+  const output = await engine.layout<ElkNode>({
+    id: 'architecture',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': 'UP',
+      'elk.edgeRouting': alignColumns ? 'ORTHOGONAL' : 'POLYLINE',
+      'elk.spacing.nodeNode': '36',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '48',
+      'elk.layered.spacing.edgeNodeBetweenLayers': '14',
+      'elk.layered.nodePlacement.strategy': alignColumns ? 'SIMPLE' : 'NETWORK_SIMPLEX',
+      ...(alignColumns ? { 'elk.separateConnectedComponents': 'false' } : {}),
+      'elk.padding': `[top=${margin},left=${margin},bottom=${margin},right=${margin}]`,
+    },
+    children: graph.modules.map(module => ({
+      id: ids.get(module.id)!,
+      ...cardSize(module, packages.has(module.id), alignColumns),
+      ...(alignColumns ? { layoutOptions: { 'elk.portAlignment.default': 'CENTER', 'elk.spacing.portPort': String(overviewPortSpacing) } } : {}),
+    })),
+    edges: graph.dependencies.map((edge, index) => ({ id: `edge-${index}`, sources: [ids.get(edge.from)!], targets: [ids.get(edge.to)!] })),
   });
-  // Graphlib uses special strings in object keys. Give it local IDs and keep the public IDs on the result.
-  const ids = new Map(graph.modules.map((module, index) => [module.id, `module-${index}`]));
-  for (const module of graph.modules) ranked.setNode(ids.get(module.id)!, { width: nodeWidth, height: cardHeight(module) });
-  for (const edge of graph.dependencies) ranked.setEdge(ids.get(edge.from)!, ids.get(edge.to)!, {});
-  layout(ranked);
 
+  const positions = new Map(output.children?.map(node => [node.id, node]));
   const nodes = graph.modules.map(module => {
-    const node: NodeLabel = ranked.node(ids.get(module.id)!);
-    const { x, y, width, height } = node;
-    return { module, x: x! - width / 2, y: y! - height / 2, width, height };
+    const { x, y, width, height } = positions.get(ids.get(module.id)!)!;
+    return { module, x: x!, y: y!, width: width!, height: height! };
   });
-  const ports = new Map(nodes.map(node => [node.module.id, [] as Port[]]));
-  const routes = graph.dependencies.map(edge => {
-    // Dagre restores each path's point order after resolving cycles for ranking.
-    const route: { points: Point[] } = ranked.edge(ids.get(edge.from)!, ids.get(edge.to)!);
-    const points = route.points.map(point => ({ ...point }));
-    ports.get(edge.from)!.push({ point: points[0]!, guide: points[1]! });
-    ports.get(edge.to)!.push({ point: points.at(-1)!, guide: points.at(-2)! });
-    return { edge, points };
+  const byId = new Map(nodes.map(node => [node.module.id, node]));
+  const routes = new Map(output.edges?.map(edge => [edge.id, edge]));
+  const edges = graph.dependencies.map((edge, index) => {
+    const section = routes.get(`edge-${index}`)?.sections?.[0];
+    if (!section) throw new Error(`ELK did not route ${edge.from} → ${edge.to}.`);
+    const source = byId.get(edge.from)!;
+    const target = byId.get(edge.to)!;
+    let { startPoint, endPoint, bendPoints = [] } = section;
+    // Give a lone port the same offset as its partner within the same column.
+    if (alignColumns && Math.abs(source.x - target.x) < 0.001 && Math.abs(startPoint.x - endPoint.x) <= overviewPortSpacing) {
+      if (sources.get(edge.from) === 1) {
+        startPoint = { ...startPoint, x: endPoint.x };
+        bendPoints = [];
+      } else if (targets.get(edge.to) === 1) {
+        endPoint = { ...endPoint, x: startPoint.x };
+        bendPoints = [];
+      }
+    }
+    const points = [startPoint, ...bendPoints, endPoint];
+    if (packages.has(edge.from)) {
+      const anchor = packageAnchor(source, startPoint);
+      if (alignColumns) points[0] = anchor;
+      else if (anchor !== startPoint) points.unshift(anchor);
+    }
+    if (packages.has(edge.to)) {
+      const anchor = packageAnchor(target, endPoint);
+      if (anchor !== endPoint) points.push(anchor);
+    }
+    const path = points.map(({ x, y }, i) => `${i ? 'L' : 'M'} ${round(x)} ${round(y)}`).join(' ');
+    return { ...edge, path };
   });
-  for (const node of nodes) distributePorts(node, ports.get(node.module.id)!);
-
-  // Long routes can fall outside Dagre's reported bounds. Include every bend in the view box.
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  function include(x: number, y: number) {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  for (const node of nodes) {
-    include(node.x, node.y);
-    include(node.x + node.width, node.y + node.height);
-  }
-  for (const { points } of routes) for (const { x, y } of points) include(x, y);
-  const offsetX = margin - minX;
-  const offsetY = margin - minY;
-  const edges = routes.map(({ edge, points }) => ({
-    ...edge,
-    path: points.map(({ x, y }, index) => `${index === 0 ? 'M' : 'L'} ${round(x + offsetX)} ${round(y + offsetY)}`).join(' '),
-  }));
-  return {
-    nodes: nodes.map(node => ({ ...node, x: node.x + offsetX, y: node.y + offsetY })),
-    edges,
-    width: Math.ceil(maxX - minX + margin * 2),
-    height: Math.ceil(maxY - minY + margin * 2),
-  };
+  return { nodes, edges, width: Math.ceil(output.width!), height: Math.ceil(output.height!) };
 }
 
 function round(value: number): number {

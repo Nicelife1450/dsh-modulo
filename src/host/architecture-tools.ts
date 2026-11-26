@@ -5,57 +5,81 @@ import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { ZodError } from 'zod';
 import {
-  architectureAttributesDescription, architectureGraphSchema, architectureIdDescription, architectureNameDescription,
-  architectureOperationsDescription, architectureSourceDirectoryDescription, architectureSourcePathsDescription,
+  architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
+  architectureOperationsDescription, architectureSourcePathsDescription, architectureSourceRootDescription,
+  authoredArchitectureGraphSchema, legacySourceDirectoryDescription, legacySourcePathsDescription,
   umlClassifierKinds, umlRelationshipKinds,
 } from '../contracts/session-architecture.ts';
 import type {} from '@deepseek-ai/dsh-sandbox-policy';
 import { verifyArchitectureSources } from './architecture-sources.ts';
 import type { ArchitectureStore } from './architecture-store.ts';
 
-const graphSchema = {
+const sourceRootProperty = { type: 'string', description: architectureSourceRootDescription } as const;
+const modulesProperty = {
+  type: 'array', required: true,
+  description: 'Submit one node per source file, including files without dependencies. The panel derives packages from directories, so omit package nodes.',
+  items: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      id: { type: 'string', required: true, description: architectureIdDescription },
+      name: { type: 'string', required: true, description: architectureNameDescription },
+      responsibility: { type: 'string', required: true, description: 'What the file is responsible for.' },
+      sourcePaths: { type: 'array', required: true, items: { type: 'string' }, description: architectureSourcePathsDescription },
+      uml: {
+        type: 'object', additionalProperties: false,
+        description: 'Optional UML classifier. Include verified members when asked for a class diagram.',
+        properties: {
+          kind: { type: 'string', enum: umlClassifierKinds, required: true },
+          attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
+          operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
+        },
+      },
+    },
+  },
+} as const;
+
+const dependenciesProperty = {
+  type: 'array', required: true,
+  description: 'Directed edges between submitted file nodes. Omit package edges.',
+  items: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      from: { type: 'string', required: true, description: 'ID of the node that depends on the other node.' },
+      to: {
+        type: 'string', required: true,
+        description: 'ID of the node being used. {"from":"orders","to":"payments"} means orders depends on payments. For UML inheritance or realization, use the file containing the base class or implemented interface.',
+      },
+      kind: { type: 'string', enum: umlRelationshipKinds, description: 'UML relationship. Omit for dependency. Use generalization for extends and realization for implements.' },
+    },
+  },
+} as const;
+
+const authoredGraphSchema = {
   type: 'object', additionalProperties: false,
   properties: {
+    sourceRoot: { ...sourceRootProperty, required: true },
+    modules: modulesProperty,
+    dependencies: dependenciesProperty,
+  },
+} as const;
+
+const storedGraphSchema = {
+  ...authoredGraphSchema,
+  properties: {
+    sourceRoot: sourceRootProperty,
     modules: {
-      type: 'array', required: true,
-      description: 'All modules to show, including modules without dependencies.',
+      ...modulesProperty,
+      description: 'Nodes in the saved graph.',
       items: {
-        type: 'object', additionalProperties: false,
+        ...modulesProperty.items,
         properties: {
-          id: { type: 'string', required: true, description: architectureIdDescription },
-          name: { type: 'string', required: true, description: architectureNameDescription },
-          responsibility: { type: 'string', required: true, description: 'What the module is responsible for.' },
-          sourcePaths: {
-            type: 'array', required: true, items: { type: 'string' },
-            description: architectureSourcePathsDescription,
-          },
-          sourceDirectory: { type: 'string', description: architectureSourceDirectoryDescription },
-          uml: {
-            type: 'object', additionalProperties: false,
-            description: 'Optional UML classifier. Include verified members when asked for a class diagram.',
-            properties: {
-              kind: { type: 'string', enum: umlClassifierKinds, required: true },
-              attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
-              operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
-            },
-          },
+          ...modulesProperty.items.properties,
+          sourcePaths: { ...modulesProperty.items.properties.sourcePaths, description: legacySourcePathsDescription },
+          sourceDirectory: { type: 'string', description: legacySourceDirectoryDescription },
         },
       },
     },
-    dependencies: {
-      type: 'array', required: true, description: 'Directed edges between the IDs of modules in this graph.',
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          from: { type: 'string', required: true, description: 'ID of the module that depends on the other module.' },
-          to: {
-            type: 'string', required: true,
-            description: 'ID of the module being used. {"from":"orders","to":"payments"} means orders depends on payments. Use the base class or implemented interface as the target for UML inheritance or realization.',
-          },
-          kind: { type: 'string', enum: umlRelationshipKinds, description: 'UML relationship. Omit for dependency. Use generalization for extends and realization for implements.' },
-        },
-      },
-    },
+    dependencies: { ...dependenciesProperty, description: 'Directed edges between nodes in the saved graph.' },
   },
 } as const;
 
@@ -90,7 +114,7 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
           properties: {
             sessionId: { type: 'string', required: true },
             revision: { type: 'integer', required: true },
-            graph: { oneOf: [graphSchema, { type: 'null' }], required: true },
+            graph: { oneOf: [storedGraphSchema, { type: 'null' }], required: true },
           },
         },
         render: renderJson,
@@ -102,8 +126,8 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
     }));
     yield ctx.tools.register(defineTool({
       name: 'modulo_set_architecture',
-      description: 'Save the complete graph to the current session and update its modulo panel. Use when asked to draw or update the project architecture. Inspect the project or use the user’s architecture description. Follow the source-based naming rules in graph.modules[].name. For a UML class diagram, record verified attributes, operations, and relationships.',
-      parameters: { graph: { ...graphSchema, required: true } },
+      description: 'Save the complete graph to the current session and update its modulo panel. Use when asked to draw or update the project architecture. Inspect source files to verify nodes and direct relationships. For a UML class diagram, record verified attributes, operations, and relationships.',
+      parameters: { graph: { ...authoredGraphSchema, required: true } },
       output: {
         schema: {
           type: 'object', additionalProperties: false,
@@ -120,7 +144,7 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
         const sessionId = requireSession(execution);
         let graph;
         try {
-          graph = architectureGraphSchema.parse(args.graph);
+          graph = authoredArchitectureGraphSchema.parse(args.graph);
         } catch (error: unknown) {
           if (!(error instanceof ZodError)) throw error;
           throw new ToolArgsError(error.issues.map(issue => {
