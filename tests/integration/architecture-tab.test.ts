@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import React from 'react';
 import { expect, test, vi } from 'vitest';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-remote.ts';
+import type { SourceNavigation } from '../../src/client/source-navigation.ts';
 import type { SessionArchitecture } from '../../src/contracts/session-architecture.ts';
 
 interface Entry {
@@ -16,7 +17,7 @@ interface Entry {
   inject?: unknown;
 }
 
-test('registers a read-only conversation tab without a conversation send dependency', async () => {
+test('registers a read-only conversation tab and scopes source navigation to its session', async () => {
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL('../../src/client/index.tsx', import.meta.url))],
     bundle: true, platform: 'browser', format: 'cjs', write: false,
@@ -30,7 +31,9 @@ test('registers a read-only conversation tab without a conversation send depende
       return React;
     },
   });
-  const register = vi.fn<(entry: Entry, component: (props: { sessionId: string }) => React.ReactElement<{ remote: ArchitectureRemote }>) => void>();
+  type Tab = React.ReactElement<{ remote: ArchitectureRemote; sourceNavigation: SourceNavigation }>;
+  const register = vi.fn<(entry: Entry, component: (props: { sessionId: string }) => Tab) => void>();
+  const openResourceIn = vi.fn();
   const empty: SessionArchitecture = { sessionId: 'tools', revision: 0, graph: null };
   const open = vi.fn(async function* () { yield empty; });
   const ctx = new Context();
@@ -38,6 +41,7 @@ test('registers a read-only conversation tab without a conversation send depende
     ctx.reflect.provide('connection', { interactions: 'none', rpc: { open } });
     ctx.reflect.provide('locale', { register() {}, bind: () => (key: string) => key });
     ctx.reflect.provide('layout', {});
+    ctx.reflect.provide('sidebarRight', { openResourceIn });
     ctx.reflect.provide('slots', { inject: (_name: string, mount: () => unknown) => mount(), register });
     await ctx.plugin(clientRegistry);
     await ctx.plugin(clientGateway);
@@ -49,6 +53,12 @@ test('registers a read-only conversation tab without a conversation send depende
     expect(entry.inject).toBeUndefined();
     expect(ctx.typert.remotes.list().map(item => item.method)).toEqual(['getArchitecture', 'watchArchitecture']);
     const view = component({ sessionId: 'tools' }).props;
+    view.sourceNavigation.open('src/folder #1/index.ts');
+    component({ sessionId: 'other' }).props.sourceNavigation.open('src/folder #1/index.ts');
+    expect(openResourceIn.mock.calls).toEqual([
+      ['tools', 'dsh-resource://file/session/tools/src/folder%20%231/index.ts', { destination: 'sidebar' }],
+      ['other', 'dsh-resource://file/session/other/src/folder%20%231/index.ts', { destination: 'sidebar' }],
+    ]);
     const frames: SessionArchitecture[] = [];
     for await (const frame of view.remote.watchArchitecture({ sessionId: 'tools' })) frames.push(frame);
     expect(frames).toEqual([empty]);

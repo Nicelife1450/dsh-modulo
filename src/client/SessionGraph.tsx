@@ -1,11 +1,12 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/session-architecture.ts';
 import { layoutArchitecture } from './architecture-layout.ts';
+import type { SourceNavigation } from './source-navigation.ts';
 import styles from './session-graph.css';
 
 type Relationship = typeof umlRelationshipKinds[number];
 
-type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'outgoing' | 'incoming' |
+type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
   'outgoingRelationships' | 'incomingRelationships' | 'none' | 'noModules' | 'attributes' | 'operations' |
   'zoomIn' | 'zoomOut' | 'fit' | Relationship;
 
@@ -14,6 +15,7 @@ export type SessionGraphLabels = Readonly<Record<Label, string>>;
 export interface SessionGraphProps {
   readonly graph: ArchitectureGraph;
   readonly labels: SessionGraphLabels;
+  readonly sourceNavigation: SourceNavigation;
 }
 
 const previewLimit = 3;
@@ -90,13 +92,14 @@ function memberLabel(member: string, operation: boolean): string {
   return operation ? `${label}(${operationParameters(member.slice(prefix.length))})` : label;
 }
 
-export function SessionGraph({ graph: savedGraph, labels }: SessionGraphProps) {
+export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: SessionGraphProps) {
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [zoom, setZoom] = useState<number | 'fit'>();
   const [selectedId, select] = useState<string>();
+  const [failedSource, setFailedSource] = useState<{ moduleId: string; path: string }>();
   const graph = useMemo<ArchitectureGraph>(() => ({
     ...savedGraph,
     modules: savedGraph.modules.map(module => ({
@@ -138,8 +141,30 @@ export function SessionGraph({ graph: savedGraph, labels }: SessionGraphProps) {
   const hasTypedRelationships = [...outgoing, ...incoming].some(edge => edge.kind && edge.kind !== 'dependency');
   const relationshipText = (moduleId: string, kind: Relationship = 'dependency') => hasTypedRelationships
     ? `${names.get(moduleId)} · ${labels[kind]}` : names.get(moduleId)!;
+  function showSource(moduleId: string, path: string): void {
+    try {
+      sourceNavigation.open(path);
+      setFailedSource(undefined);
+    } catch {
+      setFailedSource({ moduleId, path });
+    }
+  }
+
+  const renderSourcePath = (path: string) => {
+    const address = sourceNavigation.address(path);
+    if (address === undefined) return <code>{path}</code>;
+    return <a className="modulo-source-link" href={address}
+      onAuxClick={event => event.preventDefault()}
+      onClick={event => {
+        event.preventDefault();
+        showSource(selected.id, path);
+      }}><code>{path}</code></a>;
+  };
+
   const fields = [
-    { label: labels.sourcePaths, entries: selected.sourcePaths, code: true },
+    ...(selected.sourceDirectory === undefined ? [] : [{ label: labels.sourceDirectory,
+      entries: [selected.sourceDirectory], code: true }]),
+    { label: labels.sourcePaths, entries: selected.sourcePaths, render: renderSourcePath },
     ...(selected.uml ? [
       { label: labels.attributes, entries: selected.uml.attributes, code: true },
       { label: labels.operations, entries: selected.uml.operations, code: true },
@@ -188,19 +213,25 @@ export function SessionGraph({ graph: savedGraph, labels }: SessionGraphProps) {
                   markerEnd={`url(#${marker(kind, active)})`} />;
               })}
             </svg>
-            {nodes.map(({ module, x, y, width: cardWidth, height: cardHeight }) => <button key={module.id} type="button"
-              className="modulo-uml-node" title={module.name} aria-label={module.name} aria-controls={detailId}
-              aria-pressed={selected.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
-              onClick={() => select(module.id)}>
-              <span className="modulo-uml-node-header">
-                {module.uml?.kind !== 'class' && <span className="modulo-uml-stereotype">«{module.uml?.kind ?? 'module'}»</span>}
-                <strong>{module.name}</strong>
-              </span>
-              {module.uml ? <>
-                <MemberPreview label={labels.attributes} members={module.uml.attributes} />
-                <MemberPreview label={labels.operations} members={module.uml.operations} />
-              </> : <span className="modulo-uml-summary"><span>{module.responsibility}</span></span>}
-            </button>)}
+            {nodes.map(({ module, x, y, width: cardWidth, height: cardHeight }) => {
+              const primaryPath = module.sourceDirectory === undefined && module.sourcePaths.length === 1
+                ? module.sourcePaths[0] : undefined;
+              const title = primaryPath ? `${module.name}\n${labels.openSourceHint} ${primaryPath}` : module.name;
+              return <button key={module.id} type="button"
+                className="modulo-uml-node" title={title} aria-label={module.name} aria-controls={detailId}
+                aria-pressed={selected.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
+                onClick={() => select(module.id)}
+                onDoubleClick={primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
+                <span className="modulo-uml-node-header">
+                  {module.uml?.kind !== 'class' && <span className="modulo-uml-stereotype">«{module.uml?.kind ?? 'module'}»</span>}
+                  <strong>{module.name}</strong>
+                </span>
+                {module.uml ? <>
+                  <MemberPreview label={labels.attributes} members={module.uml.attributes} />
+                  <MemberPreview label={labels.operations} members={module.uml.operations} />
+                </> : <span className="modulo-uml-summary"><span>{module.responsibility}</span></span>}
+              </button>;
+            })}
           </div>
         </div>
       </div>
@@ -219,13 +250,14 @@ export function SessionGraph({ graph: savedGraph, labels }: SessionGraphProps) {
         <p>{selected.responsibility}</p>
       </div>
       <dl>
-        {fields.map(({ label, entries, code }) => <div key={label}>
+        {fields.map(({ label, entries, code, render }) => <div key={label}>
           <dt>{label}</dt>
           <dd>{entries.length ? <ul>
-            {entries.map((entry, index) => <li key={index}>{code ? <code>{entry}</code> : entry}</li>)}
+            {entries.map((entry, index) => <li key={index}>{render ? render(entry) : code ? <code>{entry}</code> : entry}</li>)}
           </ul> : labels.none}</dd>
         </div>)}
       </dl>
+      {failedSource?.moduleId === selected.id && <p role="alert">{labels.openSourceFailed} <code>{failedSource.path}</code></p>}
     </section>
   </div>;
 }

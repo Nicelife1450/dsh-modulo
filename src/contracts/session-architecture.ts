@@ -11,6 +11,8 @@ export const architectureIdDescription = 'Stable, unique kebab-case module ID, e
 export const architectureNameDescription = 'Use an English PascalCase title derived from the main source filename stem (architecture-tools.ts → ArchitectureTools). Qualify common stems with a directory (src/host/index.ts → HostIndex). Derive class and interface titles from their declared identifiers. Record the actual file in sourcePaths.';
 export const architectureAttributesDescription = 'Verified lowerCamelCase attribute names with optional UML visibility, e.g. - currentCount. Omit types and values. Use [] if absent.';
 export const architectureOperationsDescription = 'Verified lowerCamelCase method names with parameter names and optional UML visibility, e.g. + findOrder(orderId). Omit parameter types, default values, and return types. Use [] if absent.';
+export const architectureSourcePathsDescription = 'Verified source files relative to the session workspace, using forward slashes. Set sourceDirectory when listing more than one file. Use [] when no source file is known.';
+export const architectureSourceDirectoryDescription = 'The existing directory containing every source file of a multi-file module. Use a workspace-relative path, or . for the workspace root. Omit for single-file modules.';
 
 const umlClassifier = z.strictObject({
   kind: z.enum(umlClassifierKinds).describe('Kind of classifier identified in the source.'),
@@ -22,7 +24,8 @@ const moduleSchema = z.strictObject({
   id: nonblank.describe(architectureIdDescription),
   name: nonblank.describe(architectureNameDescription),
   responsibility: nonblank.describe('What the module is responsible for.'),
-  sourcePaths: z.array(sourcePath).describe('Files or directories relative to the current project. Use [] if none are known.'),
+  sourcePaths: z.array(sourcePath).describe(architectureSourcePathsDescription),
+  sourceDirectory: z.union([sourcePath, z.literal('.')]).optional().describe(architectureSourceDirectoryDescription),
   uml: umlClassifier.optional().describe('Optional classifier and observed members for a UML diagram.'),
 });
 const dependencySchema = z.strictObject({

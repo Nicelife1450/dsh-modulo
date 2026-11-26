@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureGraph } from '../../src/contracts/session-architecture.ts';
 import { SessionGraph } from '../../src/client/SessionGraph.tsx';
+import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
 const hooks = vi.hoisted(() => ({ selected: undefined as string | undefined, stateIndex: 0 }));
 vi.mock('react', async importOriginal => {
@@ -20,6 +21,7 @@ vi.mock('react', async importOriginal => {
 
 const labels = {
   graph: 'Architecture graph', modules: 'Modules', details: 'Module details', sourcePaths: 'Source paths',
+  sourceDirectory: 'Source directory', openSourceHint: 'Double-click to open', openSourceFailed: 'Could not open the source path',
   outgoing: 'Depends on', incoming: 'Depended on by', none: 'None', noModules: 'No modules',
   outgoingRelationships: 'Outgoing relationships', incomingRelationships: 'Incoming relationships',
   dependency: 'Dependency', association: 'Association', generalization: 'Inheritance', realization: 'Realization',
@@ -39,7 +41,9 @@ type Element = ReactElement<{
   markerEnd?: string;
   d?: string;
   members?: readonly string[];
-  onClick?: () => void;
+  href?: string;
+  onClick?: (event?: { preventDefault(): void }) => void;
+  onDoubleClick?: () => void;
   onChange?: (event: { currentTarget: { value: string } }) => void;
   'data-kind'?: string;
   'aria-label'?: string;
@@ -68,10 +72,40 @@ function strings(node: ReactNode): string[] {
 
 beforeEach(() => { hooks.selected = undefined; });
 
-function renderGraph(input: ArchitectureGraph) {
+function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn()) {
   hooks.stateIndex = 0;
-  return SessionGraph({ graph: input, labels });
+  const sourceNavigation = createSourceNavigation({ openResourceIn }, 'shop' as Parameters<typeof createSourceNavigation>[1]);
+  return SessionGraph({ graph: input, labels, sourceNavigation });
 }
+
+test('opens detail links and double-clicked nodes through the session sidebar', () => {
+  const input: ArchitectureGraph = {
+    ...graph,
+    modules: [{ ...graph.modules[0]!, sourceDirectory: 'src', sourcePaths: ['src/订单 #1.ts', 'src/other.ts'] }, ...graph.modules.slice(1)],
+  };
+  const openResourceIn = vi.fn();
+  const rendered = renderGraph(input, openResourceIn);
+  const nodes = elements(region(rendered, labels.graph));
+  const node = (name: string) => nodes.find(item => item.props['aria-label'] === name);
+  const details = region(rendered, labels.details);
+  expect(strings(details)).toContain('src');
+  const links = elements(details).filter(item => item.type === 'a');
+  expect(links.map(item => item.props.href)).toEqual([
+    'dsh-resource://file/session/shop/src/%E8%AE%A2%E5%8D%95%20%231.ts',
+    'dsh-resource://file/session/shop/src/other.ts',
+  ]);
+  const preventDefault = vi.fn();
+  links[0]!.props.onClick?.({ preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(node('Orders')?.props.onDoubleClick).toBeUndefined();
+  node('Payments')?.props.onDoubleClick?.();
+  expect(node('Logs')?.props.onDoubleClick).toBeUndefined();
+  node('Orders')?.props.onClick?.();
+  expect(openResourceIn.mock.calls).toEqual([
+    ['shop', links[0]!.props.href, { destination: 'sidebar' }],
+    ['shop', 'dsh-resource://file/session/shop/src/payments.ts', { destination: 'sidebar' }],
+  ]);
+});
 
 test('renders saved module graphs and isolated modules without UML metadata', () => {
   const diagram = region(renderGraph(graph), labels.graph);

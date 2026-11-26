@@ -19,7 +19,8 @@ npm pack
 1. 打开项目已有的 DSH 会话。输入 `/`，在 Skill 分组选择 `modulo-architecture` 后发送。也可直接键入并发送 `/modulo-architecture`。
 2. 观察同一聊天中的 Agent 回复和工具结果。成功后打开该会话的 **modulo** 标签。在窄窗口中，从 DSH 的更多视图菜单寻找 **modulo**。确认有订单、支付和库存三个模块。检查两条边都从订单出发。
 3. 点击订单。核对大驼峰标题、职责、相关路径和依赖项。核对小驼峰成员名、属性类型、参数类型和返回类型的省略，以及视图顶部的控件。用键盘从模块列表重新选中订单，核对相同详情。
-4. 回到聊天，发送 `/modulo-architecture Update the orders module's responsibility to reflect the source.`。核对同一个 Agent 成功保存后，面板显示修改。两次交互均保留在原会话。
+4. 点击详情中的源码路径，确认右侧栏打开对应文件。双击单文件节点核对文件预览。多文件节点显示所属目录的纯文本和各文件链接。单击节点显示对应详情。
+5. 回到聊天，发送 `/modulo-architecture Update the orders module's responsibility to reflect the source.`。核对同一个 Agent 成功保存后，面板显示修改。两次交互均保留在原会话。
 
 ## B · 会话与失败场景
 

@@ -156,3 +156,9 @@
 .modulo-uml-details dd { font-size: 0.8125rem; }
 .modulo-uml-details ul { list-style: none; padding: 0; }
 .modulo-uml-details code { font-size: 0.75rem; }
+.modulo-source-link {
+  color: var(--dsw-alias-link);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.modulo-source-link:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }

@@ -30,6 +30,8 @@ test('registers the bundled skill, tools, and Remote endpoints for the Host bund
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(Tools);
     await ctx.plugin(SkillRegistry);
+    ctx.reflect.provide('fs', {});
+    ctx.reflect.provide('sandboxPolicy', { workspaceRoot: root });
     const session = ctx.sessions.create();
     const browserPeer = new Peer(ctx, { principal: { kind: 'owner' } });
     ctx.reflect.provide('sessionQuery', { inspectSession() { throw new Error('The test session is live.'); } });

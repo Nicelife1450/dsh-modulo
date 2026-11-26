@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import AgentRegistry from '@deepseek-ai/dsh-agent';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { Context } from '@deepseek-ai/cordis';
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
 import SessionStore from '@deepseek-ai/dsh-session';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
@@ -31,6 +32,14 @@ async function withHost(use: (ctx: Context, store: ArchitectureStore, unload: ()
   const directory = await mkdtemp(join(tmpdir(), 'modulo-tools-'));
   const ctx = new Context();
   try {
+    const workspace = join(directory, 'workspace');
+    for (const file of ['src/orders/index.ts', 'src/orders/query.ts', 'src/payments/index.ts']) {
+      const fullPath = join(workspace, file);
+      await mkdir(dirname(fullPath), { recursive: true });
+      await writeFile(fullPath, '');
+    }
+    await ctx.plugin(LocalFileSystem, { cwd: workspace });
+    ctx.reflect.provide('sandboxPolicy', { workspaceRoot: workspace });
     await ctx.plugin(Storage);
     await ctx.plugin(backend, { root: directory });
     await ctx.plugin(domains, { backend: 'json' });
@@ -49,7 +58,7 @@ async function withHost(use: (ctx: Context, store: ArchitectureStore, unload: ()
     });
     const store = await ArchitectureStore.open(ctx);
     try {
-      const registration = ctx.inject(['tools', 'agents', 'sessions'], toolCtx => { registerArchitectureTools(toolCtx, store); });
+      const registration = ctx.inject(['tools', 'agents', 'sessions', 'fs', 'sandboxPolicy'], toolCtx => { registerArchitectureTools(toolCtx, store); });
       await registration;
       await use(ctx, store, async () => { await registration.dispose(); });
     } finally {
@@ -99,9 +108,9 @@ test('saves and reads a directed graph through native dispatch in the current DS
         dependencies: { items: { required: ['from', 'to'], properties: { to: { description: expect.stringContaining('orders') } } } },
       },
     } } });
-    await expect(call(ctx, current, 'modulo_set_architecture', { graph })).resolves.toMatchObject({
-      isError: false, value: { revision: 1, moduleCount: 2, dependencyCount: 1 },
-    });
+    const saved = await call(ctx, current, 'modulo_set_architecture', { graph });
+    expect(saved.isError, JSON.stringify(saved)).toBe(false);
+    expect(saved).toMatchObject({ value: { revision: 1, moduleCount: 2, dependencyCount: 1 } });
     expect(logged).toContainEqual(expect.objectContaining({ type: 'tool/result', data: expect.objectContaining({
       message: expect.objectContaining({ content: [{ type: 'text', text: '{"revision":1,"moduleCount":2,"dependencyCount":1}' }] }),
     }) }));
@@ -146,6 +155,31 @@ test('returns field-local graph errors and preserves the saved graph', async () 
     expect(text).toContain('graph.dependencies[0].to');
     await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
       isError: false, value: { sessionId: agent.id, revision: 1, graph },
+    });
+  });
+});
+
+test('checks the real source directory and all of its member files before saving', async () => {
+  await withHost(async ctx => {
+    const agent = await createTestAgent(ctx);
+    const orders = { ...graph.modules[0]!, sourcePaths: ['src/orders/index.ts', 'src/orders/query.ts'] };
+    const grouped = { modules: [{ ...orders, sourceDirectory: 'src/orders' }], dependencies: [] };
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph: grouped })).resolves.toMatchObject({ isError: false });
+    const invalid = [
+      [orders, 'sourceDirectory'],
+      [{ ...orders, sourceDirectory: 'src/orders/index.ts' }, 'must be an existing directory'],
+      [{ ...orders, sourceDirectory: 'src/payments' }, 'must be inside'],
+      [{ ...orders, sourceDirectory: 'src/orders', sourcePaths: [...orders.sourcePaths, 'src/orders/missing.ts'] }, 'must be an existing file'],
+      [{ ...orders, sourceDirectory: 'src/orders', sourcePaths: [orders.sourcePaths[0], orders.sourcePaths[0]] }, 'duplicate source file'],
+      [{ ...orders, sourcePaths: ['src/orders'] }, 'must be an existing file'],
+    ] as const;
+    for (const [module, message] of invalid) {
+      const result = await call(ctx, agent, 'modulo_set_architecture', { graph: { modules: [module], dependencies: [] } });
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+      expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain(message);
+    }
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { revision: 1, graph: grouped },
     });
   });
 });

@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-api-gateway/client';
 import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots';
 import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-remote.ts';
 import type { ArchitectureRemote } from '../contracts/architecture-remote.ts';
@@ -11,8 +12,10 @@ import type { SessionArchitecture } from '../contracts/session-architecture.ts';
 import { subscribeArchitecture } from './ArchitectureSubscription.ts';
 import type { ArchitectureSubscription } from './ArchitectureSubscription.ts';
 import { SessionGraph } from './SessionGraph.tsx';
+import { createSourceNavigation } from './source-navigation.ts';
+import type { SourceNavigation } from './source-navigation.ts';
 
-export const inject = ['slots', 'locale', 'remote'];
+export const inject = ['slots', 'locale', 'remote', 'sidebarRight'];
 
 const en = {
   title: 'Project architecture',
@@ -34,6 +37,9 @@ const en = {
   fit: 'Fit to width',
   details: 'Module details',
   sourcePaths: 'Source paths',
+  openSourceFailed: 'Could not open the source path in the sidebar.',
+  openSourceHint: 'Double-click to open',
+  sourceDirectory: 'Source directory',
   outgoing: 'Depends on',
   incoming: 'Used by',
   outgoingRelationships: 'Outgoing relationships',
@@ -61,6 +67,9 @@ const zh: typeof en = {
   fit: '适应宽度',
   details: '模块详情',
   sourcePaths: '源码路径',
+  openSourceFailed: '无法在侧栏打开此源码路径。',
+  openSourceHint: '双击打开',
+  sourceDirectory: '源码目录',
   outgoing: '依赖项',
   incoming: '被依赖项',
   outgoingRelationships: '指向其他模块',
@@ -92,6 +101,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
 interface TabProps {
   sessionId: ConvViewProps['sessionId'];
   remote: ArchitectureRemote;
+  sourceNavigation: SourceNavigation;
   t: TranslateNS<'modulo'>;
 }
 
@@ -100,10 +110,11 @@ function registerUi(ctx: Context): void {
   const remote = ctx.remote.modulo;
   ctx.slots.inject('conversation.view', () => ctx.slots.register({
     name: 'conversation.view', id: 'modulo', order: 70, label: 'modulo', locale: 'modulo',
-  }, props => <ArchitectureTab key={props.sessionId} {...props} remote={remote} />));
+  }, props => <ArchitectureTab key={props.sessionId} {...props} remote={remote}
+    sourceNavigation={createSourceNavigation(ctx.sidebarRight, props.sessionId)} />));
 }
 
-function ArchitectureTab({ sessionId, t, remote }: TabProps) {
+function ArchitectureTab({ sessionId, t, remote, sourceNavigation }: TabProps) {
   const [connection, setConnection] = useState<ArchitectureSubscription>({ status: 'loading' });
   const lastView = useRef<SessionArchitecture>();
   const [retry, setRetry] = useState(0);
@@ -123,8 +134,9 @@ function ArchitectureTab({ sessionId, t, remote }: TabProps) {
       <button type="button" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
     </div>}
     {view && !graph?.modules.length && <p>{t('empty')}</p>}
-    {graph && graph.modules.length > 0 && <SessionGraph graph={graph} labels={{
+    {graph && graph.modules.length > 0 && <SessionGraph graph={graph} sourceNavigation={sourceNavigation} labels={{
       graph: t('graph'), modules: t('modules'), details: t('details'), sourcePaths: t('sourcePaths'),
+      openSourceFailed: t('openSourceFailed'), openSourceHint: t('openSourceHint'), sourceDirectory: t('sourceDirectory'),
       outgoing: t('outgoing'), incoming: t('incoming'), none: t('none'), noModules: t('noModules'),
       outgoingRelationships: t('outgoingRelationships'), incomingRelationships: t('incomingRelationships'),
       attributes: t('attributes'), operations: t('operations'), dependency: t('dependency'), association: t('association'),

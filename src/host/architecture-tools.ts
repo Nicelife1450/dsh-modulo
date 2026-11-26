@@ -5,9 +5,12 @@ import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { ZodError } from 'zod';
 import {
-  architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
-  architectureOperationsDescription, umlClassifierKinds, umlRelationshipKinds,
+  architectureAttributesDescription, architectureGraphSchema, architectureIdDescription, architectureNameDescription,
+  architectureOperationsDescription, architectureSourceDirectoryDescription, architectureSourcePathsDescription,
+  umlClassifierKinds, umlRelationshipKinds,
 } from '../contracts/session-architecture.ts';
+import type {} from '@deepseek-ai/dsh-sandbox-policy';
+import { verifyArchitectureSources } from './architecture-sources.ts';
 import type { ArchitectureStore } from './architecture-store.ts';
 
 const graphSchema = {
@@ -24,8 +27,9 @@ const graphSchema = {
           responsibility: { type: 'string', required: true, description: 'What the module is responsible for.' },
           sourcePaths: {
             type: 'array', required: true, items: { type: 'string' },
-            description: 'Files or directories relative to the current project, using forward slashes. Use [] if none are known.',
+            description: architectureSourcePathsDescription,
           },
+          sourceDirectory: { type: 'string', description: architectureSourceDirectoryDescription },
           uml: {
             type: 'object', additionalProperties: false,
             description: 'Optional UML classifier. Include verified members when asked for a class diagram.',
@@ -114,14 +118,20 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
       async execute(args, execution) {
         rejectUnknownArguments(args, ['graph']);
         const sessionId = requireSession(execution);
-        const saved = await store.save(sessionId, args.graph, execution.signal).catch((error: unknown) => {
+        let graph;
+        try {
+          graph = architectureGraphSchema.parse(args.graph);
+        } catch (error: unknown) {
           if (!(error instanceof ZodError)) throw error;
           throw new ToolArgsError(error.issues.map(issue => {
             const path = issue.path.reduce<string>((key, segment) => typeof segment === 'number'
               ? `${key}[${segment}]` : `${key}.${String(segment)}`, 'graph');
             return `${path}: ${issue.message}`;
           }));
-        });
+        }
+        const workspace = execution.agent?.session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot;
+        await verifyArchitectureSources(ctx.fs, workspace, graph, execution.signal);
+        const saved = await store.save(sessionId, graph, execution.signal);
         return { revision: saved.revision, moduleCount: saved.graph.modules.length, dependencyCount: saved.graph.dependencies.length };
       },
     }));
