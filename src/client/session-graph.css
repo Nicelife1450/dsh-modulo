@@ -228,8 +228,6 @@
 .modulo-uml-detail-group { display: grid; gap: 6px; border-top: 1px solid var(--modulo-line); padding-top: 8px; }
 .modulo-uml-detail-group h4 { font-size: 0.8125rem; }
 .modulo-uml-relationship-list li + li { margin-block-start: 6px; }
-.modulo-uml-relationship-note { display: block; margin-block-start: 2px; color: var(--modulo-muted); font-size: 0.75rem; }
-.modulo-uml-evidence-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .modulo-source-link {
   color: var(--dsw-alias-link);
   text-decoration: underline;

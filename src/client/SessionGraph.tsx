@@ -12,8 +12,8 @@ type Edge = ArchitectureGraph['dependencies'][number];
 type MemberGroup = ReturnType<typeof memberGroups>[number];
 
 type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
-  'outgoingRelationships' | 'incomingRelationships' | 'none' | 'noModules' | 'attributes' | 'operations' |
-  'fileMembers' | 'class' | 'interface' | 'moreGroups' | 'associationDirection' | 'member' | 'evidence' | 'line' |
+  'none' | 'noModules' | 'attributes' | 'operations' |
+  'fileMembers' | 'class' | 'interface' | 'moreGroups' | 'associationDirection' |
   'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'enterPackage' | 'externalFile' | 'package' | 'workspace' | 'layoutPending' | 'layoutFailed' | Relationship;
 
 export type SessionGraphLabels = Readonly<Record<Label, string>>;
@@ -22,6 +22,8 @@ export interface SessionGraphProps {
   readonly graph: ArchitectureGraph;
   readonly labels: SessionGraphLabels;
   readonly sourceNavigation: SourceNavigation;
+  readonly requestedDirectory?: string;
+  readonly onDirectoryChange: (directory: string | undefined) => void;
 }
 
 function MemberPreview({ members, label }: { members: readonly string[]; label: string }) {
@@ -103,7 +105,7 @@ function memberLabel(member: string, operation: boolean): string {
   return operation ? `${label}(${operationParameters(member.slice(prefix.length))})` : label;
 }
 
-export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: SessionGraphProps) {
+export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requestedDirectory, onDirectoryChange }: SessionGraphProps) {
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
@@ -112,7 +114,6 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   const [zoom, setZoom] = useState<number | 'fit'>();
   const [selectedId, select] = useState<string>();
   const [failedSource, setFailedSource] = useState<{ moduleId: string; path: string }>();
-  const [requestedDirectory, setDirectory] = useState<string>();
   const projected = useMemo(() => {
     const scope = projectArchitecture(savedGraph, requestedDirectory);
     return {
@@ -136,8 +137,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   const ready = layout && layout !== 'failed' ? layout : undefined;
 
   useEffect(() => {
-    if (requestedDirectory !== undefined && requestedDirectory !== scope.directory) setDirectory(undefined);
-  }, [requestedDirectory, scope.directory]);
+    if (requestedDirectory !== undefined && (requestedDirectory !== projected.directory || requestedDirectory === savedGraph.sourceRoot)) {
+      onDirectoryChange(undefined);
+    }
+  }, [onDirectoryChange, requestedDirectory, projected.directory, savedGraph.sourceRoot]);
   const selected = graph.modules.find(module => module.id === selectedId) ?? graph.modules[0];
   const fittedZoom = ready && viewportSize.width
     ? Math.min(1, viewportSize.width / ready.width, viewportSize.height / ready.height) : 1;
@@ -184,8 +187,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
     const qualify = scope.external.has(module.id) || (nameCounts.get(module.name) ?? 0) > 1;
     return [module.id, qualify && path ? `${module.name} · ${path}` : module.name];
   }));
-  const primaryPaths = new Map(graph.modules.filter(module => module.sourceDirectory === undefined && module.sourcePaths.length === 1)
-    .map(module => [module.id, module.sourcePaths[0]!]));
+  const moduleNames = new Map(graph.modules.map(module => [module.id, module.name]));
   const kinds = new Set(graph.dependencies.map(edge => edge.kind ?? 'dependency'));
   const relations = relationshipOrder.filter(kind => kinds.has(kind));
   const related = (edge: Edge) => edge.from === selected.id || edge.to === selected.id;
@@ -194,12 +196,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   // Paint highlighted relationships last so they stay legible at crossings.
   const orderedEdges = [...routes.filter(edge => !related(edge)), ...routes.filter(related)];
   const relationships = graph.dependencies.map((edge, index) => ({ edge, index })).filter(({ edge }) => related(edge));
-  const hasTypedRelationships = relationships.some(({ edge }) => (edge.kind && edge.kind !== 'dependency') ||
-    edge.fromDeclaration || edge.toDeclaration || edge.member || edge.evidence);
-  const endpointName = (moduleId: string, declaration?: string) => declaration
-    ? `${names.get(moduleId)} / ${declaration}` : names.get(moduleId);
+
   function enterDirectory(directory: string): void {
-    setDirectory(directory);
+    onDirectoryChange(directory === savedGraph.sourceRoot ? undefined : directory);
     select(undefined);
     setFailedSource(undefined);
     viewport.current?.scrollTo({ left: 0, top: 0 });
@@ -233,18 +232,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
       <dt>{heading}</dt>
       <dd>{entries.length ? <ul className="modulo-uml-relationship-list">
         {entries.map(({ edge, index }) => {
-          const { from, to, fromDeclaration, toDeclaration, member, evidence, kind = 'dependency' } = edge;
-          const text = fromDeclaration || toDeclaration ? `${endpointName(from, fromDeclaration)} → ${endpointName(to, toDeclaration)}` :
-            names.get(endpoint === 'from' ? to : from);
-          const path = primaryPaths.get(from);
-          return <li key={index}>
-            <span>{hasTypedRelationships ? `${text} · ${labels[kind]}` : text}</span>
-            {member && <span className="modulo-uml-relationship-note">{labels.member} <code>{member}</code></span>}
-            {evidence && <span className="modulo-uml-relationship-note">
-              {labels.evidence} {path && renderSourcePath(path)} <span>{`${labels.line} ${evidence.line}`}</span>
-              <code className="modulo-uml-evidence-text">{evidence.text}</code>
-            </span>}
-          </li>;
+          const { from, to, kind = 'dependency' } = edge;
+          const name = moduleNames.get(endpoint === 'from' ? to : from);
+          return <li key={index}>{`${name} · ${labels[kind]}`}</li>;
         })}
       </ul> : labels.none}</dd>
     </div>;
@@ -252,8 +242,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
 
   const selectedGroups = memberGroups(selected);
   const relationshipDetails = <>
-    {renderRelationships('from', hasTypedRelationships ? labels.outgoingRelationships : labels.outgoing)}
-    {renderRelationships('to', hasTypedRelationships ? labels.incomingRelationships : labels.incoming)}
+    {renderRelationships('from', labels.outgoing)}
+    {renderRelationships('to', labels.incoming)}
   </>;
   const fields = [
     ...(selected.sourceDirectory === undefined ? [] : [{ label: labels.sourceDirectory,

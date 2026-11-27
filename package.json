@@ -1,6 +1,6 @@
 {
   "name": "@local/modulo",
-  "version": "0.7.5",
+  "version": "0.7.9",
   "private": true,
   "description": "Browse shared project architecture in DSH Web conversations.",
   "type": "module",

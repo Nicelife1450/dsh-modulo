@@ -17,7 +17,7 @@ interface Entry {
   inject?: unknown;
 }
 
-test('registers a read-only conversation tab and scopes source navigation to its session', async () => {
+test('registers a read-only conversation tab and restores the last directory for its session', async () => {
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL('../../src/client/index.tsx', import.meta.url))],
     bundle: true, platform: 'browser', format: 'cjs', write: false,
@@ -31,7 +31,12 @@ test('registers a read-only conversation tab and scopes source navigation to its
       return React;
     },
   });
-  type Tab = React.ReactElement<{ remote: ArchitectureRemote; sourceNavigation: SourceNavigation }>;
+  type Tab = React.ReactElement<{
+    remote: ArchitectureRemote;
+    sourceNavigation: SourceNavigation;
+    initialDirectory?: string;
+    onDirectoryChange?: (directory: string | undefined) => void;
+  }>;
   const register = vi.fn<(entry: Entry, component: (props: { sessionId: string }) => Tab) => void>();
   const openResourceIn = vi.fn();
   const registerLocale = vi.fn<(namespace: string, locale: string, dictionary: Record<string, string>) => void>();
@@ -58,7 +63,16 @@ test('registers a read-only conversation tab and scopes source navigation to its
     expect(ctx.typert.remotes.list().map(item => item.method)).toEqual(['getArchitecture', 'watchArchitecture']);
     const view = component({ sessionId: 'tools' }).props;
     view.sourceNavigation.open('src/folder #1/index.ts');
-    component({ sessionId: 'other' }).props.sourceNavigation.open('src/folder #1/index.ts');
+    const otherView = component({ sessionId: 'other' }).props;
+    otherView.sourceNavigation.open('src/folder #1/index.ts');
+    expect(view.initialDirectory).toBeUndefined();
+    expect(view.onDirectoryChange).toBeTypeOf('function');
+    view.onDirectoryChange?.('src/client/layout');
+    const reopened = component({ sessionId: 'tools' }).props;
+    expect(reopened.initialDirectory).toBe('src/client/layout');
+    expect(component({ sessionId: 'other' }).props.initialDirectory).toBeUndefined();
+    reopened.onDirectoryChange?.(undefined);
+    expect(component({ sessionId: 'tools' }).props.initialDirectory).toBeUndefined();
     expect(openResourceIn.mock.calls).toEqual([
       ['tools', 'dsh-resource://file/session/tools/src/folder%20%231/index.ts', { destination: 'sidebar' }],
       ['other', 'dsh-resource://file/session/other/src/folder%20%231/index.ts', { destination: 'sidebar' }],

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-api-gateway/client';
 import type {} from '@deepseek-ai/dsh-client-locale/client';
@@ -35,9 +35,6 @@ const en = {
   class: 'Class',
   interface: 'Interface',
   moreGroups: 'more',
-  member: 'Member',
-  evidence: 'Source evidence',
-  line: 'Line',
   generalization: 'Inheritance',
   realization: 'Realization',
   zoomIn: 'Zoom in',
@@ -57,8 +54,6 @@ const en = {
   workspace: 'Workspace',
   outgoing: 'Depends on',
   incoming: 'Used by',
-  outgoingRelationships: 'Outgoing relationships',
-  incomingRelationships: 'Incoming relationships',
   none: 'None',
   noModules: 'This diagram has no modules.',
 };
@@ -88,18 +83,32 @@ interface TabProps {
   remote: ArchitectureRemote;
   sourceNavigation: SourceNavigation;
   t: TranslateNS<'modulo'>;
+  initialDirectory?: string;
+  onDirectoryChange: (directory: string | undefined) => void;
 }
 
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register('modulo', 'en', en), 'modulo: locale');
   const remote = ctx.remote.modulo;
+  // DSH unmounts inactive tabs. Keep the last package for each session in the Client registration.
+  const directories = new Map<ConvViewProps['sessionId'], string>();
   ctx.slots.inject('conversation.view', () => ctx.slots.register({
     name: 'conversation.view', id: 'modulo', order: 70, label: 'modulo', locale: 'modulo',
   }, props => <ArchitectureTab key={props.sessionId} {...props} remote={remote}
-    sourceNavigation={createSourceNavigation(ctx.sidebarRight, props.sessionId)} />));
+    sourceNavigation={createSourceNavigation(ctx.sidebarRight, props.sessionId)}
+    initialDirectory={directories.get(props.sessionId)}
+    onDirectoryChange={directory => {
+      if (directory === undefined) directories.delete(props.sessionId);
+      else directories.set(props.sessionId, directory);
+    }} />));
 }
 
-function ArchitectureTab({ sessionId, t, remote, sourceNavigation }: TabProps) {
+function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirectory, onDirectoryChange }: TabProps) {
+  const [directory, setDirectory] = useState(initialDirectory);
+  const changeDirectory = useCallback((next: string | undefined) => {
+    setDirectory(next);
+    onDirectoryChange(next);
+  }, [onDirectoryChange]);
   const [connection, setConnection] = useState<ArchitectureSubscription>({ status: 'loading' });
   const lastView = useRef<SessionArchitecture>();
   const [retry, setRetry] = useState(0);
@@ -119,16 +128,16 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation }: TabProps) {
       <button type="button" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
     </div>}
     {view && !graph?.modules.length && <p>{t('empty')}</p>}
-    {graph && graph.modules.length > 0 && <SessionGraph graph={graph} sourceNavigation={sourceNavigation} labels={{
+    {graph && graph.modules.length > 0 && <SessionGraph graph={graph} sourceNavigation={sourceNavigation}
+      requestedDirectory={directory} onDirectoryChange={changeDirectory} labels={{
       graph: t('graph'), modules: t('modules'), details: t('details'), sourcePaths: t('sourcePaths'),
       scope: t('scope'), enterPackage: t('enterPackage'), package: t('package'), externalFile: t('externalFile'), workspace: t('workspace'),
       layoutPending: t('layoutPending'), layoutFailed: t('layoutFailed'),
       openSourceFailed: t('openSourceFailed'), openSourceHint: t('openSourceHint'), sourceDirectory: t('sourceDirectory'),
       outgoing: t('outgoing'), incoming: t('incoming'), none: t('none'), noModules: t('noModules'),
-      outgoingRelationships: t('outgoingRelationships'), incomingRelationships: t('incomingRelationships'),
       attributes: t('attributes'), operations: t('operations'), dependency: t('dependency'), association: t('association'),
       associationDirection: t('associationDirection'), fileMembers: t('fileMembers'), class: t('class'), interface: t('interface'),
-      moreGroups: t('moreGroups'), member: t('member'), evidence: t('evidence'), line: t('line'),
+      moreGroups: t('moreGroups'),
       generalization: t('generalization'), realization: t('realization'), zoomIn: t('zoomIn'), zoomOut: t('zoomOut'), fit: t('fit'),
     }} />}
   </section>;
