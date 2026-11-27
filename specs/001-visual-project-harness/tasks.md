@@ -1,41 +1,67 @@
 ---
-description: "modulo 会话内架构可视化实施任务"
+description: "modulo 已交付基线与封闭分层重构任务"
 ---
 
-# Tasks · modulo 会话内架构可视化
+# Tasks · modulo 项目架构可视化与分层重构
 
-依据[功能规格](spec.md)、[实施计划](plan.md)、[研究](research.md)、[数据模型](data-model.md)和[快速验收指南](quickstart.md)。本清单对应新范围。实施并验证一项后才勾选该项。
+依据 [规格](spec.md)、[架构约束](architecture.md)、[实施计划](plan.md)、[研究](research.md)、[数据模型](data-model.md)和[快速验收](quickstart.md)。代码及安装任务只有实施并验证后才勾选。文档更新不代表重构、边界测试或真实页面验收已完成。
 
-## 共用基础
+## 已交付基线
 
-- [X] T001 定义共享图结构与校验，落实 [ArchitectureGraph.modules](data-model.md#架构图字段)、[ArchitectureGraph.dependencies](data-model.md#架构图字段)、[ArchitectureModule.id](data-model.md#架构图字段)、[ArchitectureModule.name](data-model.md#架构图字段)、[ArchitectureModule.responsibility](data-model.md#架构图字段)、[ArchitectureModule.sourcePaths](data-model.md#架构图字段)、[ArchitectureDependency.from](data-model.md#架构图字段)和 [ArchitectureDependency.to](data-model.md#架构图字段) 的约束。准备用于图与列表验收的三模块样例。覆盖 FR-004、FR-006。
-- [X] T002 复用 DSH Storage Domain 实现按会话读取、原子保存和持久化后发布，落实 [SessionArchitecture.sessionId](data-model.md#会话绑定与记录)、[SessionArchitecture.revision](data-model.md#会话绑定与记录)和 [SessionArchitecture.graph](data-model.md#会话绑定与记录) 的约束。验证无图、失败写入、重连和双会话数据隔离。覆盖 FR-005、FR-006。
+以下事项记录现有能力，不代表它们已迁移到目标目录。
 
-## 当前会话生成和更新图
+- [X] T001 定义逐文件图结构、成员／声明、关系及来源数据；校验重复 ID、端点和路径等，准备样例和回归。覆盖 FR-004、FR-006。
+- [X] T002 使用项目 `.agents/modulo/architecture.json` 实现读取、带文件版本保护的保存和变化观察，同目录会话共享、不同目录隔离。覆盖 FR-005、FR-006。此实现已取代早期按会话 Storage Domain 的方案。
+- [X] T003 [US1] 注册 modulo_get_architecture／modulo_set_architecture，从真实 Agent 执行上下文绑定项目，验证非法调用及失败写入。覆盖 FR-002、FR-006。
+- [X] T004 [US3] 发布 getArchitecture／watchArchitecture，只允许已授权浏览器读取，支持活动和已保存的冷会话。覆盖 FR-005、FR-006。
+- [X] T005 [US1] 注册 modulo 会话标签，处理项目图订阅、空态、错误、刷新、重连和切换。覆盖 FR-001、FR-005。
+- [X] T006 [US1] 注册随包 modulo-architecture Skill，沿用当前聊天，检查发现、加载及卸载清理。覆盖 FR-003。
+- [X] T007 [US2、US4] 展示目录包、文件及声明分组、直接外部依赖、现有布局与源码预览；固定英文 UI、简洁关系列表，并按会话保留切换标签前的包路径。覆盖 FR-004、FR-008 至 FR-010。
+- [X] T008 清理原开发工作流、项目选择、阶段审批、进度、快照、返修与导出，移除对应 Spec Kit／私有 SDK／容器的发行依赖，保留用户已有数据。覆盖 FR-007。
+- [X] T009 构建及打包核对 Host、Client、Typert、工具、Skill、图标和英文元数据，验证必要注册与卸载。覆盖 FR-001、FR-007、SC-004。
+- [ ] T010 按快速验收指南在已登录的实际 DSH Web 走通生成／更新、图与详情、斜杠入口、源码预览、会话切换、嵌套包恢复及刷新／重连；记录实际结果。覆盖 SC-001 至 SC-005。无浏览器控制时不能以安装或单测代替此项。
 
-- [X] T003 [US1] 通过 DSH 工具注册声明 `modulo_get_architecture`、`modulo_set_architecture`，将读写绑定到调用工具的普通会话。验证结果在该聊天可见，非法调用不能变更图。覆盖 FR-002、FR-006。
-- [X] T004 [US3] 发布只读的 `getArchitecture`、`watchArchitecture`，校验会话访问权限。测试每次连接首帧、保存更新和未经授权读取。覆盖 FR-005、FR-006。
-- [X] T005 [US1] 将 **modulo** 注册为普通会话标签，按当前会话读取并订阅完整图。处理空态、错误、刷新、重连和切换会话。覆盖 FR-001、FR-005。
-- [X] T006 [US1] 从 bundle 注册 `modulo-architecture` Skill，由 DSH 在当前聊天中提供 `/modulo-architecture`。验证技能可发现、可加载及随插件卸载。覆盖 FR-003。
+## 本次文档确认
 
-## 读图
+- [X] T011 直接同步既有 specs，记录闭合依赖方向、三层职责、Controller／Service／Adapter 后缀、运行边界、当前源码迁移归属及行为保持；核对规格、计划、契约、验收和任务一致。覆盖 FR-011 至 FR-013。
 
-- [X] T007 [US2] 复用现有图和列表的通用部分，渲染模块与有向依赖。节点与列表使用同一套模块详情，展示职责、源码路径、依赖项和被依赖项。验证孤立节点、双向边、键盘选择和窄布局。覆盖 FR-004、SC-002。
+## 封闭分层重构 · 待实施
 
-## 发行与走查
+### 建立反馈与边界
 
-- [X] T008 清理旧项目页、运行与阶段入口、审批和进度验证、返修、快照和导出。移除 Spec Kit、私有 SDK、容器及额外工作目录相关的运行代码、资源、脚本和包依赖。保留用户已有数据。覆盖 FR-007。
-- [X] T009 从构建产物验证 Host、Client、Typert 与工具注册，核对发行包只携带架构可视化所需文件。覆盖 FR-001、FR-007、SC-004。
-- [ ] T010 按快速验收指南在实际 DSH Web 安装和启用包，用当前 Agent 生成并更新架构图，检查图、详情、斜杠 Skill 调用、会话切换及重连恢复，记录实际结果。覆盖 SC-001 至 SC-004。
+- [ ] T012 [US5] 以现有代码和 0.7.9 行为建立迁移基线；在 `tests/unit/layer-boundaries.test.ts` 等明确测试入口增加层归属和同层后缀核对。覆盖直接／类型导入、路径别名、动态导入、转发与浏览器 Host 运行时限制；新造违规样例必须被拒绝。把尚未迁移的生产路径明确列为待迁移，不将其永久豁免。覆盖 FR-011、FR-012、SC-006。
+
+### 资源与业务
+
+- [ ] T013 建立 `src/resources/*-adapter.ts`：迁移项目文件／文件版本原语、DSH 调用者与会话事实读取、源码事实读取、ELK 和传输适配。ProjectAdapter 提供当前 profile、Agent／浏览器 peer、活动／冷会话及既有策略的可信事实，授权决定留在 ProjectService。资源返回自身公开值／错误，不导入 Service；保留策略保护、实际路径归属、并发写入、外部替换／删除及取消。覆盖 FR-005、FR-006、FR-011。
+- [ ] T014 建立 GraphValidationService、SourceValidationService 和 DiagramService，迁移图业务约束、摘录匹配、投影、旧标签兼容、成员预览和完整显示计算。业务服务不访问 DOM、React 或文件系统；卡片预览与尺寸使用同一规则；从公开完整计算入口验证结果和走线。覆盖 FR-004、FR-006、FR-009、FR-011。
+- [ ] T015 建立 ProjectService，将调用者授权、活动／冷会话目录和策略解析、项目读取、验证后保存及订阅统一成用例。Agent 与浏览器入口复用其 Context 生命周期，保留浏览器只读、失败不覆盖、并发修订号和完整首帧。覆盖 FR-002、FR-005、FR-006、FR-013。
+- [ ] T016 建立 SubscriptionService，沿用首帧、最近快照、顺序、文件版本回退、断线重连和取消规则，通过 TransportAdapter 访问既有协议；页面状态的映射仍在 Controller。覆盖 FR-005、FR-010、FR-011。
+
+### 表现与接入
+
+- [ ] T017 迁移 DiagramController、SessionController、SourceController：界面渲染、DOM 效果、会话包路径、选择与缩放各归其职，业务计算只调用 Service。回归同会话切回嵌套包、不同会话独立记忆、无效包／新根清理、刷新重置及原文职责。覆盖 FR-004、FR-008 至 FR-013。
+- [ ] T018 迁移 AgentController、RemoteController 及 Entry 注册，保持两个工具、两个只读 Remote、Skill、可信调用上下文和 Context 清理；协议名称、请求／结果形状及用户操作不变。静态 Skill／样式／图标属于明示资产范围。覆盖 FR-001 至 FR-003、FR-006、FR-007、FR-013。
+- [ ] T019 更新构建和运行导出，确保浏览器不带入 Host 实现；引用迁移完成后删除失去职责的旧生产文件和临时转发壳。逐项核对原有职责均有归属，不以删文件数验收。最终层次、后缀和运行边界违规数为零。覆盖 FR-011 至 FR-013、SC-006。
+
+### 回归与交付
+
+- [ ] T020 运行构建、单元／集成及新增边界检查。通过公开调用验证图校验、权限、冷会话、共享项目、并发保存、文件更新、订阅取消、布局和全部 UI 行为基线。移除依赖 Hook 调用序号的脆弱测试，不用私有实现镜像测试替代场景。覆盖 SC-001 至 SC-006。
+- [ ] T021 核对重构发行包内容、元数据、工具和 Remote 注册清理；通过现有插件管理器安装并读回资源，随后完成或继续记录 T010 的真实页面验收。自动化和实际页面结论分开，不将草案声明校验当成运行成功。覆盖 FR-001、FR-007、FR-013。
 
 ## 验收记录
 
-- `@local/modulo@0.2.2` 已通过 DSH 插件管理器安装并启用于当前 `web` profile。19 项单元测试和 8 项集成测试通过。安装包的 Host 加载后通过 DSH Typert 注册读图端点，卸载时撤销注册。DSH 客户端模块注册表可从已安装补丁发现面板。用实际架构记录的副本，通过新版 Gateway 订阅读回第 1 版图（9 个模块，14 条依赖）。
-- `@local/modulo@0.4.1` 已通过 DSH 插件管理器启用。24 项单元测试和 9 项集成测试通过。真实会话的 Skill 目录已提供 `modulo-architecture`，加载正文后使用会话工具保存了第 4 版架构图（12 个模块，17 条依赖）。浏览器内的渲染、详情交互、斜杠菜单发送、切换会话和刷新仍需在已登录的页面确认。
+- 历史 0.2.2：19 项单元测试与 8 项集成测试通过，完成早期原生工具／Remote 与插件发现验证；历史按会话存储不再是当前数据方案。
+- 历史 0.4.1：24 项单元测试与 9 项集成测试通过，实际 Skill 已可加载并保存图；浏览器交互仍需已登录页面确认。
+- 当前重构基线：`@local/modulo@0.7.9` 已安装；40 项单元测试和 16 项集成测试共 56 项通过，现有运行代码提交为 `5cf3082`。安装 Client 已与构建产物核对。未认证页面探测返回 HTTP 401，不能据此声称完成真实浏览器走查。
+- 2026-11-27 本次范围为 specs 文档同步，不运行代码重构、安装或提交，不继续绘制草案。T012–T021 全部保持待实施，T010 保持待实际页面验收。
 
 ## Dependencies & Execution Order
 
-1. T001 → T002。先建立数据契约和持久记录。
-2. T002 → T003、T004。工具和只读 Remote 共享存储。
-3. T004 → T005，随后完成 T006、T007。T006 注册随包 Skill，T007 复用共享图结构。
-4. T003、T006、T007 → T008 → T009 → T010。先打通可用路径，再清理旧入口、核对包并实测。
+1. T011 文档确认 → T012 建立基线与边界检查。
+2. T012 → T013 资源接口；T013 → T014、T015、T016 业务用例和计算。
+3. T014、T016 → T017 页面 Controller；T015 → T018 工具与 Remote Controller。
+4. T017、T018 → T019 完成引用和构建迁移，清除临时旧路径。
+5. T019 → T020 → T021；T010 在实际已登录页面单独验收，不因其他项通过自动完成。
+
+先前已交付任务不作为免除新约束检查的依据；重构项的完成必须同时满足行为保持及分层／命名要求。
