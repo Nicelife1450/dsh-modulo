@@ -6,8 +6,8 @@
 
 | 工具 | 参数 | 成功结果 |
 | --- | --- | --- |
-| `modulo_get_architecture` | 空对象 | 当前会话的 `{ sessionId, revision, graph }`。尚未保存时 `revision` 为 `0` 且 `graph` 为 `null`。 |
-| `modulo_set_architecture` | `{ graph }`，完整的[架构图](project-artifacts.md) | 保存完整图后返回 `{ revision, moduleCount, dependencyCount }`，结果出现在当前聊天的工具记录。 |
+| `modulo_get_architecture` | 空对象 | 当前项目图封装为 `{ sessionId, revision, graph }`。项目文件不存在时 `revision` 为 `0` 且 `graph` 为 `null`。 |
+| `modulo_set_architecture` | `{ graph }`，完整的[架构图](project-artifacts.md) | 保存到项目文件后返回 `{ revision, moduleCount, dependencyCount }`，结果出现在当前聊天的工具记录。 |
 
 工具的输入校验错误包含原因及相关字段或节点。无法确认会话身份时拒绝调用。工具执行失败或保存失败时，面板维持最近保存的状态。Agent 可根据工具错误在同一会话修正，再重新提交。
 
@@ -20,7 +20,7 @@
 | `getArchitecture` | `{ sessionId }` | 一次读取 `{ sessionId, revision, graph }`。 |
 | `watchArchitecture` | `{ sessionId }` | 首帧为同一完整记录，后续发送持久化成功的完整更新。重连建立新的首帧。 |
 
-面板只接收当前所选会话的帧，忽略旧会话及低于已显示 revision 的帧。切换会话或关闭标签时清理旧订阅。无图展示空态，断线或读取失败时呈现相应状态。网络恢复后重新读取。
+面板只接收当前所选会话的帧，并按流中的顺序显示项目文件更新。切换会话或关闭标签时清理旧订阅。项目文件不存在时展示空态，断线或读取失败时呈现相应状态。网络恢复后重新读取。
 
 ## 会话 Skill
 

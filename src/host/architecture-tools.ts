@@ -6,15 +6,19 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { ZodError } from 'zod';
 import {
   architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
-  architectureOperationsDescription, architectureSourcePathsDescription, architectureSourceRootDescription,
-  authoredArchitectureGraphSchema, legacySourceDirectoryDescription, legacySourcePathsDescription,
-  umlClassifierKinds, umlRelationshipKinds,
+  architectureOperationsDescription, architectureRelationshipDescription, architectureSourcePathsDescription,
+  architectureSourceRootDescription, authoredArchitectureGraphSchema, legacySourceDirectoryDescription,
+  legacySourcePathsDescription, umlClassifierKinds, umlDeclarationKinds, umlRelationshipKinds,
 } from '../contracts/session-architecture.ts';
 import type {} from '@deepseek-ai/dsh-sandbox-policy';
 import { verifyArchitectureSources } from './architecture-sources.ts';
 import type { ArchitectureStore } from './architecture-store.ts';
 
 const sourceRootProperty = { type: 'string', description: architectureSourceRootDescription } as const;
+const memberProperties = {
+  attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
+  operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
+} as const;
 const modulesProperty = {
   type: 'array', required: true,
   description: 'Submit one node per source file, including files without dependencies. The panel derives packages from directories, so omit package nodes.',
@@ -25,13 +29,21 @@ const modulesProperty = {
       name: { type: 'string', required: true, description: architectureNameDescription },
       responsibility: { type: 'string', required: true, description: 'What the file is responsible for.' },
       sourcePaths: { type: 'array', required: true, items: { type: 'string' }, description: architectureSourcePathsDescription },
-      uml: {
+      members: {
         type: 'object', additionalProperties: false,
-        description: 'Optional UML classifier. Include verified members when asked for a class diagram.',
-        properties: {
-          kind: { type: 'string', enum: umlClassifierKinds, required: true },
-          attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
-          operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
+        description: 'For every architecture diagram, inspect each file for declarations actually used by another source file. Put file-level members here.',
+        properties: memberProperties,
+      },
+      declarations: {
+        type: 'array',
+        description: 'Each named class or interface in this file that has verified cross-file members or is an endpoint of a typed relationship. A file may have both file-level members and multiple declarations.',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            name: { type: 'string', required: true, description: 'Exact declared name, qualified if needed to distinguish types in this file.' },
+            kind: { type: 'string', enum: umlDeclarationKinds, required: true },
+            ...memberProperties,
+          },
         },
       },
     },
@@ -40,7 +52,7 @@ const modulesProperty = {
 
 const dependenciesProperty = {
   type: 'array', required: true,
-  description: 'Directed edges between submitted file nodes. Omit package edges.',
+  description: 'Directed edges between submitted file nodes. Omit package edges. Submit separate edges when distinct declarations or relationships are supported by the source.',
   items: {
     type: 'object', additionalProperties: false,
     properties: {
@@ -49,7 +61,19 @@ const dependenciesProperty = {
         type: 'string', required: true,
         description: 'ID of the node being used. {"from":"orders","to":"payments"} means orders depends on payments. For UML inheritance or realization, use the file containing the base class or implemented interface.',
       },
-      kind: { type: 'string', enum: umlRelationshipKinds, description: 'UML relationship. Omit for dependency. Use generalization for extends and realization for implements.' },
+      kind: { type: 'string', enum: umlRelationshipKinds, description: architectureRelationshipDescription },
+      fromDeclaration: { type: 'string', description: 'Exact name from the source file declarations. Required for inheritance, implementation, and association.' },
+      toDeclaration: { type: 'string', description: 'Exact name from the target file declarations. Required for inheritance, implementation, and association.' },
+      member: { type: 'string', description: 'For association, the exact source spelling of the field or property holding the reference.' },
+      evidence: {
+        type: 'object', additionalProperties: false,
+        description: 'Required for inheritance, implementation, and association. Quote the source declaration or field assignment in the from file. For an ordinary dependency this citation is optional.',
+        properties: {
+          line: { type: 'integer', required: true, description: 'First line of the excerpt in the source file, counted from 1.' },
+          text: { type: 'string', required: true, description: 'Exact source excerpt starting on that line. Include the named declaration or field and the reference to the target.' },
+          targetReference: { type: 'string', description: 'Use when the target appears under a different name, e.g. an import alias. Quote the reference as spelled in the excerpt and resolve it to the target declaration.' },
+        },
+      },
     },
   },
 } as const;
@@ -76,6 +100,11 @@ const storedGraphSchema = {
           ...modulesProperty.items.properties,
           sourcePaths: { ...modulesProperty.items.properties.sourcePaths, description: legacySourcePathsDescription },
           sourceDirectory: { type: 'string', description: legacySourceDirectoryDescription },
+          uml: {
+            type: 'object', additionalProperties: false,
+            description: 'Single member group in a legacy graph.',
+            properties: { kind: { type: 'string', enum: umlClassifierKinds, required: true }, ...memberProperties },
+          },
         },
       },
     },
@@ -95,18 +124,18 @@ function rejectUnknownArguments(args: object, allowed: readonly string[]): void 
 
 /** Register read and write tools in the Host's ordinary DSH tool registry. */
 export function registerArchitectureTools(ctx: Context, store: ArchitectureStore) {
-  function requireSession({ agent, signal }: ToolRunContext): string {
+  function requireSession({ agent, signal }: ToolRunContext) {
     signal.throwIfAborted();
     if (!agent || ctx.agents.get(agent.id) !== agent || ctx.sessions.get(agent.id) !== agent.session) {
       throw new Error('Architecture tools require a live Agent session in the current DSH profile.');
     }
-    return agent.id;
+    return agent.session;
   }
 
   return ctx.effect(function* () {
     yield ctx.tools.register(defineTool({
       name: 'modulo_get_architecture',
-      description: 'Read the architecture graph saved in the current session. Use this to answer questions about that graph or before changing part of it.',
+      description: 'Read the architecture graph shared by sessions in the current project directory. Use this to answer questions about the graph or before changing it.',
       parameters: {},
       output: {
         schema: {
@@ -121,12 +150,13 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
       },
       async execute(args, execution) {
         rejectUnknownArguments(args, []);
-        return store.get(requireSession(execution));
+        const session = requireSession(execution);
+        return store.get(session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot, session.id, execution.signal);
       },
     }));
     yield ctx.tools.register(defineTool({
       name: 'modulo_set_architecture',
-      description: 'Save the complete graph to the current session and update its modulo panel. Use when asked to draw or update the project architecture. Inspect source files to verify nodes and direct relationships. For a UML class diagram, record verified attributes, operations, and relationships.',
+      description: 'Save the complete graph in the current project directory and update all modulo panels for that project. Use when asked to draw or update the project architecture. Inspect source files to verify nodes and direct relationships.',
       parameters: { graph: { ...authoredGraphSchema, required: true } },
       output: {
         schema: {
@@ -141,7 +171,7 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
       },
       async execute(args, execution) {
         rejectUnknownArguments(args, ['graph']);
-        const sessionId = requireSession(execution);
+        const session = requireSession(execution);
         let graph;
         try {
           graph = authoredArchitectureGraphSchema.parse(args.graph);
@@ -153,9 +183,9 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
             return `${path}: ${issue.message}`;
           }));
         }
-        const workspace = execution.agent?.session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot;
-        await verifyArchitectureSources(ctx.fs, workspace, graph, execution.signal);
-        const saved = await store.save(sessionId, graph, execution.signal);
+        const policy = ctx.sandboxPolicy.resolve({ session });
+        await verifyArchitectureSources(ctx.fs, policy.workspaceRoot, graph, execution.signal);
+        const saved = await store.save(policy, graph, execution.signal);
         return { revision: saved.revision, moduleCount: saved.graph.modules.length, dependencyCount: saved.graph.dependencies.length };
       },
     }));

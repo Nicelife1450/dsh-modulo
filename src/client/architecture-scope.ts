@@ -45,7 +45,8 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
     grouped.set(module.id, id);
   }
 
-  const dependencies = new Map<string, Dependency>();
+  const dependencies: Dependency[] = [];
+  const packagePairs = new Set<string>();
   for (const edge of graph.dependencies) {
     const from = grouped.get(edge.from);
     if (from === undefined) continue;
@@ -59,11 +60,18 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
       }
     }
     if (to === undefined || from === to) continue;
-    const kind = from === edge.from && to === edge.to ? edge.kind : undefined;
-    dependencies.set(JSON.stringify([from, to]), { from, to, ...(kind === undefined ? {} : { kind }) });
+    if (!packages.has(from) && !packages.has(to)) {
+      dependencies.push(edge);
+      continue;
+    }
+    const pair = JSON.stringify([from, to]);
+    if (!packagePairs.has(pair)) {
+      packagePairs.add(pair);
+      dependencies.push({ from, to });
+    }
   }
 
-  return { graph: { modules: [...visible.values()], dependencies: [...dependencies.values()] }, directory, packages, external };
+  return { graph: { modules: [...visible.values()], dependencies }, directory, packages, external };
 }
 
 export function scopeBreadcrumb(root: string, directory: string): string[] {

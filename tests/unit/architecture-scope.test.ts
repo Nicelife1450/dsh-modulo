@@ -49,6 +49,28 @@ test('projects nested scopes and keeps only directly used external files', () =>
   ]);
 });
 
+test('keeps parallel file relationships and rolls up their package edges', () => {
+  const dependencies: ArchitectureGraph['dependencies'] = [
+    { from: 'a', to: 'b', kind: 'realization', fromDeclaration: 'A', toDeclaration: 'B',
+      evidence: { line: 12, text: 'class A implements B {' } },
+    { from: 'a', to: 'b', kind: 'association', fromDeclaration: 'A', toDeclaration: 'B', member: 'backup',
+      evidence: { line: 15, text: 'backup: B;' } },
+    { from: 'a', to: 'service', kind: 'generalization', fromDeclaration: 'A', toDeclaration: 'Service',
+      evidence: { line: 12, text: 'class A extends Service' } },
+    { from: 'a', to: 'service', kind: 'association', fromDeclaration: 'A', toDeclaration: 'Service', member: 'service',
+      evidence: { line: 18, text: 'service: Service;' } },
+    { from: 'index', to: 'service' },
+  ];
+  const input = { ...graph, dependencies };
+  expect(projectArchitecture(input).graph.dependencies).toEqual([{ from: 'package:src/client', to: 'package:src/host' }]);
+  expect(projectArchitecture(input, 'src/client').graph.dependencies).toEqual([
+    { from: 'package:src/client/helpers', to: 'service' }, { from: 'index', to: 'service' },
+  ]);
+  const helpers = projectArchitecture(input, 'src/client/helpers');
+  expect(helpers.graph.dependencies).toEqual(dependencies.slice(0, 4));
+  expect([...helpers.external]).toEqual(['service']);
+});
+
 test('projects the workspace root and falls back to the root when a package disappears', () => {
   const workspace = projectArchitecture({ ...graph, sourceRoot: '.' });
   expect(ids(workspace.graph)).toEqual(['package:src', 'config']);

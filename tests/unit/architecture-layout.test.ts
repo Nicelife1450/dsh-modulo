@@ -166,6 +166,34 @@ describe('layoutArchitecture', () => {
     expect(forward.at(-1)).not.toEqual(reverse.at(-1));
   });
 
+  test('routes parallel real-file relationships independently alongside package edges', async () => {
+    const dependencies: ArchitectureGraph['dependencies'] = [
+      { from: 'orders', to: 'payments' },
+      { from: 'orders', to: 'payments', kind: 'generalization', fromDeclaration: 'Orders', toDeclaration: 'Payments',
+        evidence: { line: 10, text: 'class Orders extends Payments {' } },
+      { from: 'orders', to: 'payments', kind: 'association', fromDeclaration: 'Orders', toDeclaration: 'Payments', member: 'backup',
+        evidence: { line: 11, text: 'backup: Payments;' } },
+      { from: 'orders', to: 'payments', kind: 'realization', fromDeclaration: 'Orders', toDeclaration: 'PaymentApi',
+        evidence: { line: 10, text: 'class Orders extends Payments implements PaymentApi {' } },
+    ];
+    const input = { modules: ['orders', 'payments'].map(module), dependencies };
+    const fileLayout = await layoutArchitecture(input);
+    const mixedLayout = await layoutArchitecture({
+      modules: [...input.modules, module('package'), module('target')],
+      dependencies: [...dependencies, { from: 'package', to: 'target' }],
+    }, new Map([['package', 'src/package']]));
+
+    for (const layout of [fileLayout, mixedLayout]) {
+      const parallel = layout.edges.slice(0, 4);
+      expect(parallel.map(({ id, path, ...edge }) => edge)).toEqual(dependencies);
+      expect(new Set(parallel.map(edge => edge.id)).size).toBe(4);
+      expect(new Set(parallel.map(edge => edge.path)).size).toBe(4);
+      const targetPorts = parallel.map(edge => points(edge.path).at(-1)!.x).sort((a, b) => a - b);
+      expect(targetPorts.slice(1).every((port, index) => port - targetPorts[index]! >= 12)).toBe(true);
+      expectDirectedEdges(layout, ['package']);
+    }
+  });
+
   test('keeps compact package cards and distinct inset ports for wider graphs', async () => {
     const targets = Array.from({ length: 25 }, (_, index) => module(`file-${index}`));
     const layout = await layoutArchitecture({
@@ -190,6 +218,26 @@ describe('layoutArchitecture', () => {
       expect(node.x + node.width + 28).toBeLessThanOrEqual(layout.width);
       expect(node.y + node.height + 28).toBeLessThanOrEqual(layout.height);
     }
+  });
+
+  test('bounds card height for files with many declaration groups and members', async () => {
+    const members = { attributes: ['first', 'second'], operations: ['run()'] };
+    const declarations = Array.from({ length: 12 }, (_, index) => ({
+      name: `Service${index}`, kind: 'class' as const, ...members,
+    }));
+    const input = {
+      modules: [
+        { ...module('only-file-members'), members },
+        { ...module('only-declaration'), declarations: [{ name: 'Empty', kind: 'interface' as const, attributes: [], operations: [] }] },
+        { ...module('many-groups'), members, declarations },
+        { ...module('more-groups'), members, declarations: [...declarations, { ...declarations[0]!, name: 'Extra' }] },
+      ],
+      dependencies: [{ from: 'more-groups', to: 'many-groups' }],
+    };
+    const layout = await layoutArchitecture(input);
+    expect(layout.nodes.map(node => node.height)).toEqual([97, 67, 223, 223]);
+    expect(layout.nodes.map(node => node.width)).toEqual([240, 240, 240, 240]);
+    expectDirectedEdges(layout);
   });
 
   test('preserves exact module IDs and optional relationship kinds', async () => {

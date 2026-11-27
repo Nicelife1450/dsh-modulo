@@ -4,8 +4,11 @@ import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
 
 type ArchitectureModule = ArchitectureGraph['modules'][number];
 type ArchitectureEdge = ArchitectureGraph['dependencies'][number];
+type Members = NonNullable<ArchitectureModule['members']>;
+type Declaration = NonNullable<ArchitectureModule['declarations']>[number];
+type MemberGroup = (Members & { kind: 'file' }) | Declaration;
 type LayoutNode = ElkPoint & { module: ArchitectureModule; width: number; height: number };
-type LayoutEdge = ArchitectureEdge & { path: string };
+type LayoutEdge = ArchitectureEdge & { id: string; path: string };
 
 export interface ArchitectureLayout {
   nodes: LayoutNode[];
@@ -15,10 +18,17 @@ export interface ArchitectureLayout {
 }
 
 const margin = 28;
-const overviewPortSpacing = 10;
+const overviewPortSpacing = 14;
 export const packageTabWidth = 54;
 export const packageTabHeight = 9;
 export const memberPreviewLimit = 3;
+export const groupPreviewLimit = 3;
+export const groupMemberPreviewLimit = 2;
+
+export function memberGroups({ members, declarations }: ArchitectureModule): MemberGroup[] {
+  const file: MemberGroup[] = members ? [{ kind: 'file', ...members }] : [];
+  return [...file, ...(declarations ?? [])];
+}
 
 // The bundled CommonJS entry exports the constructor as module.exports.
 const Elk = elkBundle as unknown as new (options: ELKConstructorArguments) => ELK;
@@ -30,9 +40,18 @@ function compartmentHeight(members: readonly string[]): number {
   return 12 + 16 * lines;
 }
 
-function cardSize({ uml }: ArchitectureModule, isPackage: boolean, alignColumns: boolean): { width: number; height: number } {
-  if (isPackage && !alignColumns) return { width: 166, height: 58 };
-  const height = isPackage ? 58 : uml ? 44 + compartmentHeight(uml.attributes) + compartmentHeight(uml.operations) : 88;
+function cardSize(module: ArchitectureModule, isPackage: boolean, alignColumns: boolean): { width: number; height: number } {
+  if (isPackage) return alignColumns ? { width: 240, height: 72 } : { width: 166, height: 58 };
+  const groups = memberGroups(module);
+  let height = 88;
+  if (groups.length) {
+    height = 44 + groups.slice(0, groupPreviewLimit).reduce((sum, group) => {
+      const lines = Math.min(groupMemberPreviewLimit, group.attributes.length + group.operations.length);
+      return sum + 8 + 15 * (1 + lines);
+    }, 0) + (groups.length > groupPreviewLimit ? 20 : 0);
+  } else if (module.uml) {
+    height = 44 + compartmentHeight(module.uml.attributes) + compartmentHeight(module.uml.operations);
+  }
   return { width: 240, height: alignColumns ? Math.max(72, height) : height };
 }
 
@@ -69,13 +88,13 @@ export async function layoutArchitecture(graph: ArchitectureGraph, packages: Rea
       'elk.layered.spacing.nodeNodeBetweenLayers': '48',
       'elk.layered.spacing.edgeNodeBetweenLayers': '14',
       'elk.layered.nodePlacement.strategy': alignColumns ? 'SIMPLE' : 'NETWORK_SIMPLEX',
-      ...(alignColumns ? { 'elk.separateConnectedComponents': 'false' } : {}),
+      ...(alignColumns ? { 'elk.separateConnectedComponents': 'false', 'elk.spacing.portPort': String(overviewPortSpacing) } : {}),
       'elk.padding': `[top=${margin},left=${margin},bottom=${margin},right=${margin}]`,
     },
     children: graph.modules.map(module => ({
       id: ids.get(module.id)!,
       ...cardSize(module, packages.has(module.id), alignColumns),
-      ...(alignColumns ? { layoutOptions: { 'elk.portAlignment.default': 'CENTER', 'elk.spacing.portPort': String(overviewPortSpacing) } } : {}),
+      ...(alignColumns ? { layoutOptions: { 'elk.portAlignment.default': 'CENTER' } } : {}),
     })),
     edges: graph.dependencies.map((edge, index) => ({ id: `edge-${index}`, sources: [ids.get(edge.from)!], targets: [ids.get(edge.to)!] })),
   });
@@ -88,7 +107,8 @@ export async function layoutArchitecture(graph: ArchitectureGraph, packages: Rea
   const byId = new Map(nodes.map(node => [node.module.id, node]));
   const routes = new Map(output.edges?.map(edge => [edge.id, edge]));
   const edges = graph.dependencies.map((edge, index) => {
-    const section = routes.get(`edge-${index}`)?.sections?.[0];
+    const id = `edge-${index}`;
+    const section = routes.get(id)?.sections?.[0];
     if (!section) throw new Error(`ELK did not route ${edge.from} → ${edge.to}.`);
     const source = byId.get(edge.from)!;
     const target = byId.get(edge.to)!;
@@ -114,7 +134,7 @@ export async function layoutArchitecture(graph: ArchitectureGraph, packages: Rea
       if (anchor !== endPoint) points.push(anchor);
     }
     const path = points.map(({ x, y }, i) => `${i ? 'L' : 'M'} ${round(x)} ${round(y)}`).join(' ');
-    return { ...edge, path };
+    return { ...edge, id, path };
   });
   return { nodes, edges, width: Math.ceil(output.width!), height: Math.ceil(output.height!) };
 }

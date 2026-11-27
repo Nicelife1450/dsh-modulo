@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import AgentRegistry from '@deepseek-ai/dsh-agent';
@@ -7,12 +7,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { Context } from '@deepseek-ai/cordis';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
 import SessionStore from '@deepseek-ai/dsh-session';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
-import Storage from '@deepseek-ai/dsh-storage';
-import * as domains from '@deepseek-ai/dsh-storage-domain';
-import * as backend from '@deepseek-ai/dsh-storage-json';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools';
 import { executeToolBatch, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline';
@@ -29,7 +27,9 @@ const graph = {
   dependencies: [{ from: 'orders', to: 'payments' }],
 };
 
-async function withHost(use: (ctx: Context, store: ArchitectureStore, unload: () => Promise<void>) => Promise<void>) {
+const graphPath = '.agents/modulo/architecture.json';
+
+async function withHost(use: (ctx: Context, unload: () => Promise<void>) => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), 'modulo-tools-'));
   const ctx = new Context();
   try {
@@ -46,12 +46,9 @@ async function withHost(use: (ctx: Context, store: ArchitectureStore, unload: ()
     await symlink(join(workspace, 'src', 'orders'), join(workspace, 'src', 'orders-alias'), 'junction');
     await symlink(join(workspace, 'src', 'payments'), join(workspace, 'src', 'orders', 'payment-files'), 'junction');
     await ctx.plugin(LocalFileSystem, { cwd: workspace });
-    ctx.reflect.provide('sandboxPolicy', { workspaceRoot: workspace });
-    await ctx.plugin(Storage);
-    await ctx.plugin(backend, { root: directory });
-    await ctx.plugin(domains, { backend: 'json' });
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
+    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace });
     await ctx.plugin(AgentRegistry);
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(Tools);
@@ -63,21 +60,21 @@ async function withHost(use: (ctx: Context, store: ArchitectureStore, unload: ()
         execute: input => executeToolBatch(input, pipeline, () => 10),
       });
     });
-    const store = await ArchitectureStore.open(ctx);
+    const store = new ArchitectureStore(ctx.fs);
     try {
       const registration = ctx.inject(['tools', 'agents', 'sessions', 'fs', 'sandboxPolicy'], toolCtx => { registerArchitectureTools(toolCtx, store); });
       await registration;
-      await use(ctx, store, async () => { await registration.dispose(); });
+      await use(ctx, async () => { await registration.dispose(); });
     } finally {
-      await store.close();
+      store.close();
     }
   } finally {
     try { await ctx.fiber.dispose(); } finally { await rm(directory, { recursive: true, force: true }); }
   }
 }
 
-async function createTestAgent(ctx: Context): Promise<Agent> {
-  const session = ctx.sessions.create();
+async function createTestAgent(ctx: Context, cwd?: string): Promise<Agent> {
+  const session = ctx.sessions.create(undefined, cwd === undefined ? undefined : { meta: { cwd } });
   // This test Agent supplies a live session; native dispatch does not need a model driver.
   const agent = { id: session.id, session } as Agent;
   await ctx.agents.register(agent);
@@ -94,10 +91,14 @@ async function call(ctx: Context, agent: Agent | undefined, name: string, args: 
   return batch.results[0]!.result;
 }
 
-test('saves and reads a directed graph through native dispatch in the current DSH session', async () => {
+test('native tools share a graph across sessions in the same project and isolate different project directories', async () => {
   await withHost(async ctx => {
-    const current = await createTestAgent(ctx);
-    const other = await createTestAgent(ctx);
+    const project = ctx.sandboxPolicy.workspaceRoot;
+    const otherProject = join(dirname(project), 'other-project');
+    await mkdir(otherProject);
+    const current = await createTestAgent(ctx, project);
+    const other = await createTestAgent(ctx, project);
+    const separate = await createTestAgent(ctx, otherProject);
     const logged: SessionEvent[] = [];
     ctx.on('session/event', (session, event) => { if (session === current.session) logged.push(event); });
     const states = ctx.tools.schemas(current);
@@ -109,10 +110,13 @@ test('saves and reads a directed graph through native dispatch in the current DS
         modules: { description: expect.stringMatching(/one node per source file.*omit package nodes/), items: { properties: {
           name: { description: expect.stringMatching(/English PascalCase title.*source filename.*sourcePaths/) },
           sourcePaths: { description: expect.stringContaining('Exactly one verified source file') },
-          uml: { properties: {
-            attributes: { description: expect.stringMatching(/lowerCamelCase.*Omit types/) },
-            operations: { description: expect.stringMatching(/lowerCamelCase.*Omit parameter types.*return types/) },
-          } },
+          members: {
+            description: expect.stringMatching(/every architecture diagram.*actually used by another source file/),
+            properties: {
+              attributes: { description: expect.stringMatching(/lowerCamelCase.*Omit types/) },
+              operations: { description: expect.stringMatching(/lowerCamelCase.*Omit parameter types.*return types/) },
+            },
+          },
         } } },
         dependencies: {
           description: expect.stringContaining('Omit package edges'),
@@ -131,23 +135,73 @@ test('saves and reads a directed graph through native dispatch in the current DS
       isError: false, value: { sessionId: current.id, revision: 1, graph },
     });
     await expect(call(ctx, other, 'modulo_get_architecture', {})).resolves.toMatchObject({
-      isError: false, value: { sessionId: other.id, revision: 0, graph: null },
+      isError: false, value: { sessionId: other.id, revision: 1, graph },
     });
+    await expect(call(ctx, separate, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: separate.id, revision: 0, graph: null },
+    });
+    const updated = { ...graph, dependencies: [] };
+    await expect(call(ctx, other, 'modulo_set_architecture', { graph: updated })).resolves.toMatchObject({
+      isError: false, value: { revision: 2, moduleCount: 2, dependencyCount: 0 },
+    });
+    const separateGraph = { sourceRoot: '.', modules: [], dependencies: [] };
+    await expect(call(ctx, separate, 'modulo_set_architecture', { graph: separateGraph })).resolves.toMatchObject({
+      isError: false, value: { revision: 1, moduleCount: 0, dependencyCount: 0 },
+    });
+    await expect(call(ctx, current, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: current.id, revision: 2, graph: updated },
+    });
+    await expect(call(ctx, separate, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: separate.id, revision: 1, graph: separateGraph },
+    });
+    expect(JSON.parse(await readFile(join(project, graphPath), 'utf8'))).toEqual({ revision: 2, graph: updated });
+    expect(JSON.parse(await readFile(join(otherProject, graphPath), 'utf8'))).toEqual({ revision: 1, graph: separateGraph });
   });
 });
 
-test('persists UML members and typed relationships through native tool dispatch', async () => {
+test('stores mixed file and type members and verifies cited relationships before replacing the graph', async () => {
   await withHost(async ctx => {
     const agent = await createTestAgent(ctx);
+    const workspace = ctx.sandboxPolicy.workspaceRoot;
+    const header = 'export class OrderService extends Base implements PaymentApi {';
+    const field = '  constructor(private readonly payment: PaymentClient) { super(); }';
+    const importLine = "import { PaymentClient, PaymentBase as Base, type PaymentApi } from '../payments/index.ts';";
+    await writeFile(join(workspace, graph.modules[0]!.sourcePaths[0]!), [importLine, header, field, '  submit() {}', '}', 'export function loadOrder(id: string) {}'].join('\r\n'));
+    await writeFile(join(workspace, graph.modules[1]!.sourcePaths[0]!), [
+      'export class PaymentBase {}', 'export class PaymentClient {}', 'export interface PaymentApi { submit(): void }',
+    ].join('\n'));
+    const pair = { from: 'orders', to: 'payments' };
+    const endpoints = { ...pair, fromDeclaration: 'OrderService' };
     const umlGraph = {
       sourceRoot: '.',
       modules: [
-        { ...graph.modules[0], uml: { kind: 'class', attributes: ['- count: number'], operations: ['+ submit(): void'] } },
-        { ...graph.modules[1], uml: { kind: 'interface', attributes: [], operations: ['+ submit(): void'] } },
+        { ...graph.modules[0], members: { attributes: [], operations: ['+ loadOrder(id)'] },
+          declarations: [{ name: 'OrderService', kind: 'class', attributes: [], operations: ['+ submit()'] }] },
+        { ...graph.modules[1], declarations: [
+          { name: 'PaymentBase', kind: 'class', attributes: [], operations: [] },
+          { name: 'PaymentApi', kind: 'interface', attributes: [], operations: ['+ submit()'] },
+          { name: 'PaymentClient', kind: 'class', attributes: [], operations: [] },
+        ] },
       ],
-      dependencies: [{ from: 'orders', to: 'payments', kind: 'realization' }],
+      dependencies: [
+        { ...pair, evidence: { line: 1, text: importLine } },
+        { ...endpoints, kind: 'generalization', toDeclaration: 'PaymentBase', evidence: { line: 2, text: header, targetReference: 'Base' } },
+        { ...endpoints, kind: 'realization', toDeclaration: 'PaymentApi', evidence: { line: 2, text: header } },
+        { ...endpoints, kind: 'association', toDeclaration: 'PaymentClient', member: 'payment', evidence: { line: 3, text: field.trim() } },
+      ],
     };
     await expect(call(ctx, agent, 'modulo_set_architecture', { graph: umlGraph })).resolves.toMatchObject({ isError: false });
+    for (const [edge, errorField] of [
+      [{ ...pair, kind: 'association' }, 'evidence'],
+      [{ ...endpoints, kind: 'realization', toDeclaration: 'PaymentBase', evidence: { line: 2, text: header } }, 'kind'],
+      [{ ...endpoints, kind: 'generalization', toDeclaration: 'MissingBase', evidence: { line: 2, text: header } }, 'toDeclaration'],
+      [{ ...endpoints, kind: 'association', toDeclaration: 'PaymentClient', member: 'payment', evidence: { line: 1, text: field.trim() } }, 'evidence'],
+      [{ ...endpoints, kind: 'association', toDeclaration: 'PaymentClient', member: 'pay', evidence: { line: 3, text: field.trim() } }, 'evidence'],
+    ] as const) {
+      const result = await call(ctx, agent, 'modulo_set_architecture', { graph: { ...umlGraph, dependencies: [edge] } });
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+      expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain(`graph.dependencies[0].${errorField}`);
+    }
     await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
       isError: false, value: { sessionId: agent.id, revision: 1, graph: umlGraph },
     });
@@ -157,7 +211,9 @@ test('persists UML members and typed relationships through native tool dispatch'
 test('returns field-local graph errors and preserves the saved graph', async () => {
   await withHost(async ctx => {
     const agent = await createTestAgent(ctx);
-    await call(ctx, agent, 'modulo_set_architecture', { graph });
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph })).resolves.toMatchObject({ isError: false });
+    const architectureFile = join(ctx.sandboxPolicy.workspaceRoot, graphPath);
+    const original = await readFile(architectureFile, 'utf8');
     const rejected = await call(ctx, agent, 'modulo_set_architecture', { graph: {
       ...graph,
       modules: [...graph.modules, { ...graph.modules[0], sourcePaths: ['../outside'] }],
@@ -168,6 +224,7 @@ test('returns field-local graph errors and preserves the saved graph', async () 
     expect(text).toContain('graph.modules[2].id');
     expect(text).toContain('graph.modules[2].sourcePaths[0]');
     expect(text).toContain('graph.dependencies[0].to');
+    await expect(readFile(architectureFile, 'utf8')).resolves.toBe(original);
     await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
       isError: false, value: { sessionId: agent.id, revision: 1, graph },
     });
@@ -175,11 +232,13 @@ test('returns field-local graph errors and preserves the saved graph', async () 
 });
 
 test('reads legacy grouped graphs and requires sourceRoot on new writes', async () => {
-  await withHost(async (ctx, store) => {
+  await withHost(async ctx => {
     const agent = await createTestAgent(ctx);
     const orders = { ...graph.modules[0]!, sourcePaths: ['src/orders/index.ts', 'src/orders/query.ts'] };
     const legacy = { modules: [{ ...orders, sourceDirectory: 'src/orders' }], dependencies: [] };
-    await store.save(agent.id, legacy);
+    const file = join(ctx.sandboxPolicy.workspaceRoot, graphPath);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ revision: 1, graph: legacy }));
     const result = await call(ctx, agent, 'modulo_set_architecture', { graph: legacy });
     expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
     expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain('graph.sourceRoot');
@@ -205,7 +264,7 @@ test('accepts external workspace files alongside in-root files and allows an emp
 });
 
 test('rejects file-less nodes, grouped modules, package IDs, and duplicate source paths', async () => {
-  await withHost(async (ctx, store) => {
+  await withHost(async ctx => {
     const agent = await createTestAgent(ctx);
     const orders = graph.modules[0]!;
     const fileGraph = { sourceRoot: graph.sourceRoot, modules: [orders], dependencies: [] };
@@ -221,12 +280,14 @@ test('rejects file-less nodes, grouped modules, package IDs, and duplicate sourc
       expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
       expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain(message);
     }
-    expect(store.get(agent.id).graph).toBeNull();
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: agent.id, revision: 0, graph: null },
+    });
   });
 });
 
 test('checks sourceRoot and file types, confines canonical paths, and rejects aliases of the same file', async () => {
-  await withHost(async (ctx, store) => {
+  await withHost(async ctx => {
     const agent = await createTestAgent(ctx);
     const orders = graph.modules[0]!;
     const fileGraph = { sourceRoot: graph.sourceRoot, modules: [orders], dependencies: [] };
@@ -248,12 +309,14 @@ test('checks sourceRoot and file types, confines canonical paths, and rejects al
       expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
       expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain(message);
     }
-    expect(store.get(agent.id).graph).toBeNull();
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: agent.id, revision: 0, graph: null },
+    });
   });
 });
 
 test('rejects missing or forged session identity and a model-supplied session ID', async () => {
-  await withHost(async (ctx, store) => {
+  await withHost(async ctx => {
     const current = await createTestAgent(ctx);
     const other = await createTestAgent(ctx);
     const forged = { ...current };
@@ -272,21 +335,25 @@ test('rejects missing or forged session identity and a model-supplied session ID
     await expect(call(ctx, current, 'modulo_get_architecture', { sessionId: other.id })).resolves.toMatchObject({
       isError: true, error: { message: expect.stringContaining('sessionId') },
     });
-    expect(store.get(current.id).graph).toBeNull();
-    expect(store.get(other.id).graph).toBeNull();
-    expect(store.get(unknown.id).graph).toBeNull();
+    await expect(call(ctx, current, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: current.id, revision: 0, graph: null },
+    });
+    await expect(call(ctx, other, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: other.id, revision: 0, graph: null },
+    });
   });
 });
 
 test('keeps DSH tool policy in the dispatch path and unregisters on unload', async () => {
-  await withHost(async (ctx, store, unload) => {
+  await withHost(async (ctx, unload) => {
     const agent = await createTestAgent(ctx);
     ctx.tools.guard(execution => execution.name === 'modulo_set_architecture' ? 'This session cannot save an architecture graph.' : undefined);
     await expect(call(ctx, agent, 'modulo_set_architecture', { graph })).resolves.toMatchObject({
       isError: true, error: { message: 'This session cannot save an architecture graph.' },
     });
-    expect(store.get(agent.id).graph).toBeNull();
-    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({ isError: false });
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { sessionId: agent.id, revision: 0, graph: null },
+    });
     await unload();
     expect(ctx.tools.schemas(agent)).toEqual([]);
   });

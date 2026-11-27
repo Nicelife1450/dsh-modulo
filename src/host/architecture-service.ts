@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-connection';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-query';
+import type {} from '@deepseek-ai/dsh-sandbox-policy';
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { ArchitectureRequest } from '../contracts/architecture-remote.ts';
 import type { ArchitectureStore } from './architecture-store.ts';
@@ -23,10 +24,12 @@ export class ModuloArchitectureService extends TypertRemoteService {
     }
     const id = sessionId as SessionId;
     const resolvedSignal = signal ?? invocation.signal;
-    if (this.ctx.sessions.get(id)) return sessionId;
+    const live = this.ctx.sessions.get(id);
+    if (live) return live.header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
     // DSH can open a saved chat before restoring its Agent into the live Session store.
     try {
-      if (await this.ctx.sessionQuery.inspectSession(id, session => session.id === id, resolvedSignal)) return sessionId;
+      const header = await this.ctx.sessionQuery.inspectSession(id, session => session.header, resolvedSignal);
+      if (header.id === id) return header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
     } catch (error) {
       if ((error as { code?: string } | null)?.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error;
     }
@@ -34,11 +37,12 @@ export class ModuloArchitectureService extends TypertRemoteService {
   }
 
   async getArchitecture(request: ArchitectureRequest) {
-    return this.store.get(await this.authorize(request));
+    const signal = this.ctx.invocation?.signal;
+    return this.store.get(await this.authorize(request, signal), request.sessionId, signal);
   }
 
   async *watchArchitecture(request: ArchitectureRequest, signal: AbortSignal) {
-    const sessionId = await this.authorize(request, signal);
-    yield* this.store.watch(sessionId, signal);
+    const workspace = await this.authorize(request, signal);
+    yield* this.store.watch(workspace, request.sessionId, signal);
   }
 }

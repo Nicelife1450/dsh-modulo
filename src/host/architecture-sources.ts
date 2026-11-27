@@ -4,6 +4,15 @@ import { ToolArgsError } from '@deepseek-ai/dsh-tools';
 import { isUnderSourceRoot } from '../contracts/session-architecture.ts';
 import type { AuthoredArchitectureGraph } from '../contracts/session-architecture.ts';
 
+function hasReference(text: string, name: string): boolean {
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(`(?<![\\p{ID_Continue}$])${literal}(?![\\p{ID_Continue}$])`, 'u').test(text);
+}
+
+function localName(declaration: string): string {
+  return declaration.split(/[.:]+/u).at(-1)!;
+}
+
 export async function verifyArchitectureSources(
   fs: Context['fs'], workspace: string, graph: AuthoredArchitectureGraph, signal: AbortSignal,
 ): Promise<void> {
@@ -33,6 +42,7 @@ export async function verifyArchitectureSources(
 
   const sourceRoot = await check(graph.sourceRoot, 'directory', 'graph.sourceRoot');
   const files = new Set<FsTarget['targetKey']>();
+  const moduleFiles = new Map<string, FsTarget>();
   for (const [index, module] of graph.modules.entries()) {
     signal.throwIfAborted();
     const path = module.sourcePaths[0]!;
@@ -41,8 +51,50 @@ export async function verifyArchitectureSources(
     if (!file) continue;
     if (files.has(file.targetKey)) errors.push(`${field}: Duplicate source file ${JSON.stringify(path)}.`);
     files.add(file.targetKey);
+    moduleFiles.set(module.id, file);
     if (sourceRoot && isUnderSourceRoot(graph.sourceRoot, path) && !fs.contains(sourceRoot, file)) {
       errors.push(`${field}: ${JSON.stringify(path)} must resolve inside sourceRoot.`);
+    }
+  }
+  const sourceText = new Map<FsTarget, string>();
+  async function read(file: FsTarget): Promise<string> {
+    const cached = sourceText.get(file);
+    if (cached !== undefined) return cached;
+    const text = (await fs.readText(file, signal)).replaceAll('\r\n', '\n');
+    sourceText.set(file, text);
+    return text;
+  }
+
+  for (const [index, { from, to, fromDeclaration, toDeclaration, kind = 'dependency', member, evidence }] of graph.dependencies.entries()) {
+    const file = moduleFiles.get(from);
+    if (!file || !evidence) continue;
+    const field = `graph.dependencies[${index}].evidence`;
+    try {
+      const source = await read(file);
+      const lines = source.split('\n');
+      const excerpt = evidence.text.replaceAll('\r\n', '\n');
+      const start = evidence.line - 1;
+      const actual = lines.slice(start, start + excerpt.split('\n').length).join('\n').trim();
+      if (actual !== excerpt) {
+        errors.push(`${field}: the excerpt must match the source at line ${evidence.line}.`);
+        continue;
+      }
+      if (kind === 'dependency') continue;
+      const sourceName = fromDeclaration && localName(fromDeclaration);
+      const targetName = toDeclaration && localName(toDeclaration);
+      for (const name of [kind === 'association' ? member : sourceName, evidence.targetReference ?? targetName]) {
+        if (name && !hasReference(excerpt, name)) errors.push(`${field}: the excerpt must contain ${JSON.stringify(name)}.`);
+      }
+      const target = moduleFiles.get(to);
+      if (sourceName && kind === 'association' && !hasReference(source, sourceName)) {
+        errors.push(`${field}: ${JSON.stringify(sourceName)} was not found in the source file.`);
+      }
+      if (targetName && target && !hasReference(await read(target), targetName)) {
+        errors.push(`${field}: ${JSON.stringify(targetName)} was not found in the target file.`);
+      }
+    } catch {
+      signal.throwIfAborted();
+      errors.push(`${field}: could not read the source excerpt.`);
     }
   }
   signal.throwIfAborted();

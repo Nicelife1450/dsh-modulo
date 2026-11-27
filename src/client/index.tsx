@@ -30,6 +30,14 @@ const en = {
   operations: 'Operations',
   dependency: 'Dependency',
   association: 'Association',
+  associationDirection: 'Association (owner → referenced type)',
+  fileMembers: 'Module scope',
+  class: 'Class',
+  interface: 'Interface',
+  moreGroups: 'more',
+  member: 'Member',
+  evidence: 'Source evidence',
+  line: 'Line',
   generalization: 'Inheritance',
   realization: 'Realization',
   zoomIn: 'Zoom in',
@@ -53,43 +61,6 @@ const en = {
   incomingRelationships: 'Incoming relationships',
   none: 'None',
   noModules: 'This diagram has no modules.',
-};
-const zh: typeof en = {
-  title: '项目架构',
-  loading: '正在加载架构…',
-  reconnecting: '正在重新连接架构视图…',
-  readFailed: '无法加载架构。',
-  retry: '重试',
-  empty: '在当前聊天中发送 /modulo-architecture 生成架构图。',
-  graph: '架构图',
-  modules: '选择模块',
-  attributes: '属性',
-  operations: '方法',
-  dependency: '依赖',
-  association: '关联',
-  generalization: '继承',
-  realization: '实现',
-  zoomIn: '放大',
-  zoomOut: '缩小',
-  fit: '适应画布',
-  layoutPending: '正在排列架构图…',
-  layoutFailed: '无法排列架构图。',
-  details: '模块详情',
-  sourcePaths: '源码路径',
-  openSourceFailed: '无法在侧栏打开此源码路径。',
-  openSourceHint: '双击打开',
-  sourceDirectory: '源码目录',
-  scope: '架构图位置',
-  enterPackage: '进入包',
-  package: '包',
-  externalFile: '包外文件',
-  workspace: '工作区',
-  outgoing: '依赖项',
-  incoming: '被依赖项',
-  outgoingRelationships: '指向其他模块',
-  incomingRelationships: '来自其他模块',
-  none: '无',
-  noModules: '这张图没有模块。',
 };
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -120,7 +91,7 @@ interface TabProps {
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register('modulo', { en, zh }), 'modulo: locale');
+  ctx.effect(() => ctx.locale.register('modulo', 'en', en), 'modulo: locale');
   const remote = ctx.remote.modulo;
   ctx.slots.inject('conversation.view', () => ctx.slots.register({
     name: 'conversation.view', id: 'modulo', order: 70, label: 'modulo', locale: 'modulo',
@@ -137,14 +108,14 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation }: TabProps) {
     setConnection(state);
   }, lastView.current), [remote, sessionId, retry]);
 
-  const { view, status, problem } = connection;
+  const { view, status } = connection;
   const graph = view?.graph;
   return <section className="modulo-session-panel" aria-label={t('title')}>
     <style>{panelStyle}</style>
     {status === 'loading' && <p role="status">{t('loading')}</p>}
     {status === 'reconnecting' && <p role="status">{t('reconnecting')}</p>}
     {status === 'failed' && <div>
-      <p role="alert">{t('readFailed')}{problem && ` ${problem}`}</p>
+      <p role="alert">{t('readFailed')}</p>
       <button type="button" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
     </div>}
     {view && !graph?.modules.length && <p>{t('empty')}</p>}
@@ -156,6 +127,8 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation }: TabProps) {
       outgoing: t('outgoing'), incoming: t('incoming'), none: t('none'), noModules: t('noModules'),
       outgoingRelationships: t('outgoingRelationships'), incomingRelationships: t('incomingRelationships'),
       attributes: t('attributes'), operations: t('operations'), dependency: t('dependency'), association: t('association'),
+      associationDirection: t('associationDirection'), fileMembers: t('fileMembers'), class: t('class'), interface: t('interface'),
+      moreGroups: t('moreGroups'), member: t('member'), evidence: t('evidence'), line: t('line'),
       generalization: t('generalization'), realization: t('realization'), zoomIn: t('zoomIn'), zoomOut: t('zoomOut'), fit: t('fit'),
     }} />}
   </section>;

@@ -1,37 +1,34 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway';
 import AgentRegistry from '@deepseek-ai/dsh-agent';
 import { Peer } from '@deepseek-ai/dsh-client-connection';
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
 import SessionStore from '@deepseek-ai/dsh-session';
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
-import Storage from '@deepseek-ai/dsh-storage';
-import * as domain from '@deepseek-ai/dsh-storage-domain';
-import * as backend from '@deepseek-ai/dsh-storage-json';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { expect, test } from 'vitest';
 import * as host from '../../src/host/index.ts';
+import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
 
-test('registers the bundled skill, tools, and Remote endpoints for the Host bundle lifetime', async () => {
+test('registers the skill, tools, and Remote endpoints and reads the project graph after reloading', async () => {
   const root = await mkdtemp(join(tmpdir(), 'modulo-bundle-'));
   const ctx = new Context();
   try {
-    await ctx.plugin(Storage);
-    await ctx.plugin(backend, { root });
-    await ctx.plugin(domain, { backend: 'json' });
+    await ctx.plugin(LocalFileSystem, { cwd: root });
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
+    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root });
     await ctx.plugin(AgentRegistry);
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(Tools);
     await ctx.plugin(SkillRegistry);
-    ctx.reflect.provide('fs', {});
-    ctx.reflect.provide('sandboxPolicy', { workspaceRoot: root });
     const session = ctx.sessions.create();
     const browserPeer = new Peer(ctx, { principal: { kind: 'owner' } });
     ctx.reflect.provide('sessionQuery', { inspectSession() { throw new Error('The test session is live.'); } });
@@ -58,7 +55,14 @@ test('registers the bundled skill, tools, and Remote endpoints for the Host bund
     } finally {
       await stream.return?.();
     }
-    await expect(gateway.invoke({ ...request, method: 'getArchitecture' })).resolves.toEqual(expected);
+    const get = { ...request, method: 'getArchitecture' };
+    await expect(gateway.invoke(get)).resolves.toEqual(expected);
+    const record = { revision: 1, graph: sessionGraph };
+    const file = join(root, '.agents/modulo/architecture.json');
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify(record));
+    const saved = { sessionId: session.id, ...record };
+    await expect(gateway.invoke(get)).resolves.toEqual(saved);
     await plugin.dispose();
     expect(ctx.tools.definitions()).toEqual([]);
     expect(await ctx.skills.list({ cwd: root })).toEqual([]);
@@ -66,7 +70,7 @@ test('registers the bundled skill, tools, and Remote endpoints for the Host bund
     expect(ctx.typert.local.get('modulo/getArchitecture')).toBeUndefined();
     const restarted = ctx.plugin(host);
     await restarted;
-    await expect(gateway.invoke({ ...request, method: 'getArchitecture' })).resolves.toEqual(expected);
+    await expect(gateway.invoke(get)).resolves.toEqual(saved);
     await restarted.dispose();
     await browserPeer.dispose();
   } finally {

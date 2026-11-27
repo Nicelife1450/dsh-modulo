@@ -1,8 +1,8 @@
 {
   "name": "@local/modulo",
-  "version": "0.5.7",
+  "version": "0.7.5",
   "private": true,
-  "description": "Visualize project architecture in the current DSH Web conversation.",
+  "description": "Browse shared project architecture in DSH Web conversations.",
   "type": "module",
   "engines": {
     "node": ">=24 <25",
@@ -21,7 +21,7 @@
     "dist/client.js",
     "dist/client.js.map",
     "cordis.patch.yml",
-    "locale/*.json",
+    "locale/en.json",
     "skills/modulo-architecture/SKILL.md",
     "icon.svg"
   ],
@@ -50,14 +50,10 @@
     "zod": "4.6.6"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-storage-domain": {
-      "optional": true
-    },
     "@deepseek-ai/dsh-tools": {
       "optional": true
     },
@@ -84,9 +80,6 @@
     "@deepseek-ai/dsh-session-projection": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session-query": "0.2.2-rc.5",
     "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage-json": "0.2.2-rc.5",
     "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",

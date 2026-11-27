@@ -29,7 +29,7 @@ function stream(frames: SessionArchitecture[], failure?: Error) {
 
 afterEach(() => vi.useRealTimers());
 
-test('reopens the same session after carrier loss, holds its latest graph, and accepts a newer empty graph', async () => {
+test('keeps the last view while reconnecting and follows project file revisions, including resets', async () => {
   vi.useFakeTimers();
   const first = stream([empty, filled], new RemoteStreamCarrierError('lost connection'));
   const second = stream([empty, { ...filled, sessionId: 'tools', revision: 99 }, cleared]);
@@ -42,7 +42,7 @@ test('reopens the same session after carrier loss, holds its latest graph, and a
     expect(states.at(-1)).toMatchObject({ status: 'reconnecting', view: filled });
     await vi.advanceTimersByTimeAsync(500);
     expect(watchArchitecture.mock.calls).toEqual([[{ sessionId: 'shop' }], [{ sessionId: 'shop' }]]);
-    expect(states.filter(state => state.status === 'live').map(state => state.view)).toEqual([empty, filled, cleared]);
+    expect(states.filter(state => state.status === 'live').map(state => state.view)).toEqual([empty, filled, empty, cleared]);
     expect(states.at(-1)).toMatchObject({ status: 'live', view: cleared });
   } finally {
     stop();
@@ -83,13 +83,13 @@ test('drops late updates from a closed subscription when the conversation change
   }
 });
 
-test('surfaces an application error and keeps the last saved graph available for a manual retry', async () => {
-  const denied = stream([], new Error('Cannot access this session.'));
+test('signals an application failure without forwarding its error text and keeps the graph for retry', async () => {
+  const denied = stream([], new Error('无法访问此会话。'));
   const watchArchitecture = vi.fn<ArchitectureRemote['watchArchitecture']>().mockReturnValue(denied);
   const receive = vi.fn<(state: ArchitectureSubscription) => void>();
   const stop = subscribeArchitecture({ watchArchitecture }, 'shop', receive, filled);
   try {
-    await vi.waitFor(() => expect(receive).toHaveBeenLastCalledWith({ status: 'failed', view: filled, problem: 'Cannot access this session.' }));
+    await vi.waitFor(() => expect(receive).toHaveBeenLastCalledWith({ status: 'failed', view: filled }));
     expect(watchArchitecture).toHaveBeenCalledTimes(1);
   } finally {
     stop();

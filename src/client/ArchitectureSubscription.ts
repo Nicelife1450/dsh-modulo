@@ -4,7 +4,6 @@ import type { SessionArchitecture } from '../contracts/session-architecture.ts';
 export interface ArchitectureSubscription {
   readonly status: 'loading' | 'live' | 'reconnecting' | 'failed';
   readonly view?: SessionArchitecture;
-  readonly problem?: string;
 }
 
 export function subscribeArchitecture(
@@ -37,7 +36,8 @@ export function subscribeArchitecture(
       active = remote.watchArchitecture({ sessionId });
       for await (const frame of active) {
         if (stopped) break;
-        if (frame.sessionId !== sessionId || (view && frame.revision < view.revision)) continue;
+        // Frames arrive in order. The project file can go back to an older revision after a checkout.
+        if (frame.sessionId !== sessionId) continue;
         view = frame;
         delay = 500;
         receive({ status: 'live', view });
@@ -46,7 +46,7 @@ export function subscribeArchitecture(
     } catch (error) {
       if (stopped) return;
       if (error instanceof Error && error.name === 'RemoteStreamCarrierError') reconnect();
-      else receive({ status: 'failed', view, problem: error instanceof Error ? error.message : undefined });
+      else receive({ status: 'failed', view });
     } finally {
       release();
     }

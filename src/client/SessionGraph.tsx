@@ -1,15 +1,19 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/session-architecture.ts';
-import { memberPreviewLimit, packageTabHeight, packageTabWidth } from './architecture-layout.ts';
+import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreviewLimit,
+  packageTabHeight, packageTabWidth } from './architecture-layout.ts';
 import { useArchitectureLayout } from './use-architecture-layout.ts';
 import { pascalCase, projectArchitecture, scopeBreadcrumb } from './architecture-scope.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 import styles from './session-graph.css';
 
 type Relationship = typeof umlRelationshipKinds[number];
+type Edge = ArchitectureGraph['dependencies'][number];
+type MemberGroup = ReturnType<typeof memberGroups>[number];
 
 type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
   'outgoingRelationships' | 'incomingRelationships' | 'none' | 'noModules' | 'attributes' | 'operations' |
+  'fileMembers' | 'class' | 'interface' | 'moreGroups' | 'associationDirection' | 'member' | 'evidence' | 'line' |
   'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'enterPackage' | 'externalFile' | 'package' | 'workspace' | 'layoutPending' | 'layoutFailed' | Relationship;
 
 export type SessionGraphLabels = Readonly<Record<Label, string>>;
@@ -29,10 +33,20 @@ function MemberPreview({ members, label }: { members: readonly string[]; label: 
   </span>;
 }
 
+function groupTitle(group: MemberGroup, labels: SessionGraphLabels) {
+  return group.kind === 'file' ? labels.fileMembers : <>
+    <span className="modulo-uml-group-kind">{labels[group.kind]}</span>{' '}<code>{group.name}</code>
+  </>;
+}
+
+const relationshipOrder = ['dependency', 'generalization', 'association', 'realization'] as const;
+const hasTriangle = (kind: Relationship) => kind === 'generalization' || kind === 'realization';
+const arrowHead = (triangle: boolean) => triangle ? 'M 1 1 L 11 6 L 1 11 Z' : 'M 3 2 L 11 6 L 3 10';
+
 function EdgeMarker({ id, triangle, active }: { id: string; triangle: boolean; active: boolean }) {
   return <marker id={id} viewBox="0 0 12 12" refX={11} refY={6} markerWidth={12} markerHeight={12}
     markerUnits="userSpaceOnUse" orient="auto" data-active={active}>
-    <path d={triangle ? 'M 1 1 L 11 6 L 1 11 Z' : 'M 3 2 L 11 6 L 3 10'} data-triangle={triangle} />
+    <path className="modulo-uml-edge-head" d={arrowHead(triangle)} data-triangle={triangle} />
   </marker>;
 }
 
@@ -99,20 +113,26 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
   const [selectedId, select] = useState<string>();
   const [failedSource, setFailedSource] = useState<{ moduleId: string; path: string }>();
   const [requestedDirectory, setDirectory] = useState<string>();
-  const scope = useMemo(() => projectArchitecture(savedGraph, requestedDirectory), [savedGraph, requestedDirectory]);
-  const graph = useMemo<ArchitectureGraph>(() => ({
-    ...scope.graph,
-    modules: scope.graph.modules.map(module => ({
-      ...module,
-      name: pascalCase(module.name),
-      uml: module.uml && {
-        ...module.uml,
-        attributes: module.uml.attributes.map(member => memberLabel(member, false)),
-        operations: module.uml.operations.map(member => memberLabel(member, true)),
+  const projected = useMemo(() => {
+    const scope = projectArchitecture(savedGraph, requestedDirectory);
+    return {
+      ...scope,
+      graph: {
+        ...scope.graph,
+        modules: scope.graph.modules.map(module => ({
+          ...module,
+          name: pascalCase(module.name),
+          uml: module.uml && {
+            ...module.uml,
+            attributes: module.uml.attributes.map(member => memberLabel(member, false)),
+            operations: module.uml.operations.map(member => memberLabel(member, true)),
+          },
+        })),
       },
-    })),
-  }), [scope]);
-  const layout = useArchitectureLayout(graph, scope.packages, scope.directory);
+    };
+  }, [savedGraph, requestedDirectory]);
+  const { scope, layout } = useArchitectureLayout(projected);
+  const { graph } = scope;
   const ready = layout && layout !== 'failed' ? layout : undefined;
 
   useEffect(() => {
@@ -164,17 +184,20 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
     const qualify = scope.external.has(module.id) || (nameCounts.get(module.name) ?? 0) > 1;
     return [module.id, qualify && path ? `${module.name} · ${path}` : module.name];
   }));
-  const relations = Array.from(new Set(graph.dependencies.map(edge => edge.kind ?? 'dependency')));
-  const related = (edge: { from: string; to: string }) => edge.from === selected.id || edge.to === selected.id;
+  const primaryPaths = new Map(graph.modules.filter(module => module.sourceDirectory === undefined && module.sourcePaths.length === 1)
+    .map(module => [module.id, module.sourcePaths[0]!]));
+  const kinds = new Set(graph.dependencies.map(edge => edge.kind ?? 'dependency'));
+  const relations = relationshipOrder.filter(kind => kinds.has(kind));
+  const related = (edge: Edge) => edge.from === selected.id || edge.to === selected.id;
   const marker = (kind: Relationship, active: boolean) => `${id}-${kind}-${active}`;
   const routes = ready?.edges ?? [];
   // Paint highlighted relationships last so they stay legible at crossings.
   const orderedEdges = [...routes.filter(edge => !related(edge)), ...routes.filter(related)];
-  const outgoing = graph.dependencies.filter(edge => edge.from === selected.id);
-  const incoming = graph.dependencies.filter(edge => edge.to === selected.id);
-  const hasTypedRelationships = [...outgoing, ...incoming].some(edge => edge.kind && edge.kind !== 'dependency');
-  const relationshipText = (moduleId: string, kind: Relationship = 'dependency') => hasTypedRelationships
-    ? `${names.get(moduleId)} · ${labels[kind]}` : names.get(moduleId)!;
+  const relationships = graph.dependencies.map((edge, index) => ({ edge, index })).filter(({ edge }) => related(edge));
+  const hasTypedRelationships = relationships.some(({ edge }) => (edge.kind && edge.kind !== 'dependency') ||
+    edge.fromDeclaration || edge.toDeclaration || edge.member || edge.evidence);
+  const endpointName = (moduleId: string, declaration?: string) => declaration
+    ? `${names.get(moduleId)} / ${declaration}` : names.get(moduleId);
   function enterDirectory(directory: string): void {
     setDirectory(directory);
     select(undefined);
@@ -194,27 +217,52 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
 
   const renderSourcePath = (path: string) => {
     const address = sourceNavigation.address(path);
-    if (address === undefined) return <code>{path}</code>;
+    const location = <code>{path}</code>;
+    if (address === undefined) return location;
     return <a className="modulo-source-link" href={address}
       onAuxClick={event => event.preventDefault()}
       onClick={event => {
         event.preventDefault();
         showSource(selected.id, path);
-      }}><code>{path}</code></a>;
+      }}>{location}</a>;
   };
 
+  const renderRelationships = (endpoint: 'from' | 'to', heading: string) => {
+    const entries = relationships.filter(({ edge }) => edge[endpoint] === selected.id);
+    return <div>
+      <dt>{heading}</dt>
+      <dd>{entries.length ? <ul className="modulo-uml-relationship-list">
+        {entries.map(({ edge, index }) => {
+          const { from, to, fromDeclaration, toDeclaration, member, evidence, kind = 'dependency' } = edge;
+          const text = fromDeclaration || toDeclaration ? `${endpointName(from, fromDeclaration)} → ${endpointName(to, toDeclaration)}` :
+            names.get(endpoint === 'from' ? to : from);
+          const path = primaryPaths.get(from);
+          return <li key={index}>
+            <span>{hasTypedRelationships ? `${text} · ${labels[kind]}` : text}</span>
+            {member && <span className="modulo-uml-relationship-note">{labels.member} <code>{member}</code></span>}
+            {evidence && <span className="modulo-uml-relationship-note">
+              {labels.evidence} {path && renderSourcePath(path)} <span>{`${labels.line} ${evidence.line}`}</span>
+              <code className="modulo-uml-evidence-text">{evidence.text}</code>
+            </span>}
+          </li>;
+        })}
+      </ul> : labels.none}</dd>
+    </div>;
+  };
+
+  const selectedGroups = memberGroups(selected);
+  const relationshipDetails = <>
+    {renderRelationships('from', hasTypedRelationships ? labels.outgoingRelationships : labels.outgoing)}
+    {renderRelationships('to', hasTypedRelationships ? labels.incomingRelationships : labels.incoming)}
+  </>;
   const fields = [
     ...(selected.sourceDirectory === undefined ? [] : [{ label: labels.sourceDirectory,
       entries: [selected.sourceDirectory], code: true }]),
     ...(selectedPackage === undefined ? [{ label: labels.sourcePaths, entries: selected.sourcePaths, render: renderSourcePath }] : []),
-    ...(selected.uml ? [
+    ...(selected.uml && !selectedGroups.length ? [
       { label: labels.attributes, entries: selected.uml.attributes, code: true },
       { label: labels.operations, entries: selected.uml.operations, code: true },
     ] : []),
-    { label: hasTypedRelationships ? labels.outgoingRelationships : labels.outgoing,
-      entries: outgoing.map(edge => relationshipText(edge.to, edge.kind)), code: false },
-    { label: hasTypedRelationships ? labels.incomingRelationships : labels.incoming,
-      entries: incoming.map(edge => relationshipText(edge.from, edge.kind)), code: false },
   ];
 
   return <div className="modulo-session-graph">
@@ -256,12 +304,11 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
           <div className="modulo-uml-board" style={{ width: ready.width, height: ready.height, transform: `scale(${scale})` }}>
             <svg className="modulo-uml-wires" width={ready.width} height={ready.height} aria-hidden="true" focusable="false">
               <defs>{relations.flatMap(kind => [false, true].map(active => <EdgeMarker
-                key={marker(kind, active)} id={marker(kind, active)} active={active}
-                triangle={kind === 'generalization' || kind === 'realization'} />))}</defs>
+                key={marker(kind, active)} id={marker(kind, active)} active={active} triangle={hasTriangle(kind)} />))}</defs>
               {orderedEdges.map(edge => {
                 const kind = edge.kind ?? 'dependency';
                 const active = related(edge);
-                return <path key={JSON.stringify([edge.from, edge.to])} d={edge.path} data-kind={kind} data-active={active}
+                return <path key={edge.id} d={edge.path} data-kind={kind} data-active={active}
                   markerEnd={`url(#${marker(kind, active)})`} />;
               })}
             </svg>
@@ -272,6 +319,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
                 ? module.sourcePaths[0] : undefined;
               const target = packagePath ?? primaryPath;
               const title = target ? `${module.name}\n${labels.openSourceHint} ${target}` : module.name;
+              const groups = memberGroups(module);
+              const remainingGroups = groups.length - groupPreviewLimit;
               return <button key={module.id} type="button"
                 className="modulo-uml-node" data-package={packagePath !== undefined} data-external={outside}
                 title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
@@ -285,13 +334,30 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
                   <span className="modulo-uml-package-body"><strong>{module.name}</strong></span>
                 </span> : <>
                   <span className="modulo-uml-node-header">
-                    {outside || module.uml?.kind !== 'class' ? <span className="modulo-uml-stereotype">
-                      {module.uml?.kind !== 'class' && `«${module.uml?.kind ?? 'module'}»`}
-                      {outside && (module.uml?.kind === 'class' ? labels.externalFile : ` · ${labels.externalFile}`)}
-                    </span> : null}
+                    {groups.length > 0 ? outside && <span className="modulo-uml-stereotype">{labels.externalFile}</span> :
+                      (outside || module.uml?.kind !== 'class') && <span className="modulo-uml-stereotype">
+                        {module.uml?.kind !== 'class' && `«${module.uml?.kind ?? 'module'}»`}
+                        {outside && (module.uml?.kind === 'class' ? labels.externalFile : ` · ${labels.externalFile}`)}
+                      </span>}
                     <strong>{module.name}</strong>
                   </span>
-                  {module.uml ? <>
+                  {groups.length > 0 ? <>
+                    {groups.slice(0, groupPreviewLimit).map((group, index) => {
+                      const attributes = group.attributes.slice(0, group.operations.length ? 1 : groupMemberPreviewLimit);
+                      const preview = [...attributes, ...group.operations.slice(0, groupMemberPreviewLimit - attributes.length)];
+                      const remaining = group.attributes.length + group.operations.length - preview.length;
+                      return <span key={index} className="modulo-uml-group">
+                        <span className="modulo-uml-group-header">
+                          <span className="modulo-uml-group-title" title={group.kind === 'file' ? labels.fileMembers : group.name}>
+                            {groupTitle(group, labels)}
+                          </span>
+                          {remaining > 0 && <span className="modulo-uml-remaining">+{remaining}</span>}
+                        </span>
+                        {preview.map((member, memberIndex) => <code key={memberIndex} className="modulo-uml-group-member" title={member}>{member}</code>)}
+                      </span>;
+                    })}
+                    {remainingGroups > 0 && <span className="modulo-uml-group-count">+{remainingGroups} {labels.moreGroups}</span>}
+                  </> : module.uml ? <>
                     <MemberPreview label={labels.attributes} members={module.uml.attributes} />
                     <MemberPreview label={labels.operations} members={module.uml.operations} />
                   </> : <span className="modulo-uml-summary"><span>{module.responsibility}</span></span>}
@@ -306,9 +372,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
       {relations.length > 0 && <ul className="modulo-uml-legend">
         {relations.map(kind => <li key={kind}>
           <svg width="34" height="14" viewBox="0 0 34 14" aria-hidden="true" focusable="false">
-            <path className="modulo-uml-edge-sample" d="M 1 7 H 32" data-kind={kind} markerEnd={`url(#${marker(kind, false)})`} />
+            <path className="modulo-uml-edge-sample" d="M 1 7 H 32" data-kind={kind} />
+            <path className="modulo-uml-edge-head" d={arrowHead(hasTriangle(kind))} data-triangle={hasTriangle(kind)} transform="translate(21 1)" />
           </svg>
-          {labels[kind]}
+          {kind === 'association' ? labels.associationDirection : labels[kind]}
         </li>)}
       </ul>}
     </div>
@@ -325,7 +392,20 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation }: Se
             {entries.map((entry, index) => <li key={index}>{render ? render(entry) : code ? <code>{entry}</code> : entry}</li>)}
           </ul> : labels.none}</dd>
         </div>)}
+        {selectedGroups.length === 0 && relationshipDetails}
       </dl>
+      {selectedGroups.map((group, index) => <section className="modulo-uml-detail-group" key={index}>
+        <h4>{groupTitle(group, labels)}</h4>
+        <dl>
+          {(['attributes', 'operations'] as const).map(kind => <div key={kind}>
+            <dt>{labels[kind]}</dt>
+            <dd>{group[kind].length ? <ul>
+              {group[kind].map((member, memberIndex) => <li key={memberIndex}><code>{member}</code></li>)}
+            </ul> : labels.none}</dd>
+          </div>)}
+        </dl>
+      </section>)}
+      {selectedGroups.length > 0 && <dl>{relationshipDetails}</dl>}
       {failedSource?.moduleId === selected.id && <p role="alert">{labels.openSourceFailed} <code>{failedSource.path}</code></p>}
     </section>
   </div>;

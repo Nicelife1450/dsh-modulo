@@ -5,11 +5,11 @@ import { SessionGraph } from '../../src/client/SessionGraph.tsx';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
 vi.mock('../../src/client/use-architecture-layout.ts', () => ({
-  useArchitectureLayout: (input: ArchitectureGraph) => ({
-    nodes: input.modules.map((module, index) => ({ module, x: 0, y: index * 128, width: 240, height: 88 })),
-    edges: input.dependencies.map(edge => ({ ...edge, path: 'M 0 0 L 0 12' })),
-    width: 240, height: input.modules.length * 128,
-  }),
+  useArchitectureLayout: (scope: { graph: ArchitectureGraph }) => ({ scope, layout: {
+    nodes: scope.graph.modules.map((module, index) => ({ module, x: 0, y: index * 128, width: 240, height: 88 })),
+    edges: scope.graph.dependencies.map((edge, index) => ({ ...edge, id: `edge-${index}`, path: 'M 0 0 L 0 12' })),
+    width: 240, height: scope.graph.modules.length * 128,
+  } }),
 }));
 
 const hooks = vi.hoisted(() => ({ selected: undefined as string | undefined, directory: undefined as string | undefined, stateIndex: 0 }));
@@ -37,6 +37,8 @@ const labels = {
   outgoing: 'Depends on', incoming: 'Depended on by', none: 'None', noModules: 'No modules',
   outgoingRelationships: 'Outgoing relationships', incomingRelationships: 'Incoming relationships',
   dependency: 'Dependency', association: 'Association', generalization: 'Inheritance', realization: 'Realization',
+  associationDirection: 'Association (owner → referenced type)', fileMembers: 'File members', class: 'Class', interface: 'Interface',
+  moreGroups: 'more', member: 'Member', evidence: 'Source evidence', line: 'Line',
   attributes: 'Attributes', operations: 'Operations', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit diagram',
   layoutPending: 'Laying out the diagram…', layoutFailed: 'Could not lay out the diagram.',
   scope: 'Architecture location', enterPackage: 'Open package', package: 'Package', externalFile: 'Outside this package', workspace: 'Workspace',
@@ -62,6 +64,8 @@ type Element = ReactElement<{
   'data-kind'?: string;
   'data-package'?: boolean;
   'data-external'?: boolean;
+  'data-triangle'?: boolean;
+  className?: string;
   'aria-current'?: string;
   'aria-label'?: string;
   'aria-pressed'?: boolean;
@@ -202,6 +206,73 @@ test('identifies UML realization and exposes members and relationship kinds in d
   expect(card.props['aria-pressed']).toBe(true);
   expect(elements(card).map(element => element.props.members).filter(Boolean)).toEqual([['- currentCount'], operations]);
   expect(elements(rendered).some(element => element.type === 'h2')).toBe(false);
+});
+
+test('keeps one file card and shows a bounded preview of labeled file and declaration groups', () => {
+  const input: ArchitectureGraph = {
+    modules: [{
+      ...graph.modules[0]!,
+      members: { attributes: ['URL', 'hiddenAttribute'], operations: ['parseId(value)', 'otherOperation()'] },
+      declarations: [
+        { name: 'OrderStore', kind: 'class', attributes: [], operations: ['read()', 'write()', 'delete()'] },
+        { name: 'OrderReader', kind: 'interface', attributes: [], operations: [] },
+        { name: 'OrderCache', kind: 'class', attributes: ['keys'], operations: [] },
+      ],
+    }],
+    dependencies: [],
+  };
+  const rendered = renderGraph(input);
+  const cards = elements(region(rendered, labels.graph)).filter(element => element.type === 'button');
+  expect(cards.map(card => card.props['aria-label'])).toEqual(['Orders']);
+  const titles = elements(cards[0]!).filter(item => item.props.className === 'modulo-uml-group-title');
+  expect(titles.map(strings)).toEqual([['File members'], ['Class', ' ', 'OrderStore'], ['Interface', ' ', 'OrderReader']]);
+  const members = elements(cards[0]!).filter(item => item.props.className === 'modulo-uml-group-member');
+  expect(members.flatMap(strings)).toEqual(['URL', 'parseId(value)', 'read()', 'write()']);
+  expect(elements(cards[0]!).some(item => item.props.className === 'modulo-uml-group-count')).toBe(true);
+  const details = region(rendered, labels.details);
+  const headings = elements(details).filter(item => item.type === 'h4');
+  expect(headings.map(strings)).toEqual([...titles.map(strings), ['Class', ' ', 'OrderCache']]);
+  expect(strings(details)).toEqual(expect.arrayContaining(['URL', 'hiddenAttribute', 'otherOperation()', 'delete()', 'keys']));
+});
+
+test('shows parallel UML kinds, declaration endpoints, and evidence from the source file in either direction', () => {
+  const input: ArchitectureGraph = {
+    modules: graph.modules.slice(0, 2),
+    dependencies: [
+      { from: 'orders', to: 'payments' },
+      { from: 'orders', to: 'payments', kind: 'generalization', fromDeclaration: 'OrderStore', toDeclaration: 'PaymentStore',
+        evidence: { line: 8, text: 'class OrderStore extends PaymentStore implements PaymentApi {' } },
+      { from: 'orders', to: 'payments', kind: 'association', fromDeclaration: 'OrderStore', toDeclaration: 'PaymentStore', member: 'backup',
+        evidence: { line: 9, text: 'backup: PaymentStore;' } },
+      { from: 'orders', to: 'payments', kind: 'realization', fromDeclaration: 'OrderStore', toDeclaration: 'PaymentApi',
+        evidence: { line: 8, text: 'class OrderStore extends PaymentStore implements PaymentApi {' } },
+    ],
+  };
+  const openResourceIn = vi.fn();
+  const rendered = renderGraph(input, openResourceIn);
+  const edges = elements(region(rendered, labels.graph)).filter(item => item.type === 'path' && item.props.markerEnd);
+  expect(edges.map(item => item.props['data-kind'])).toEqual(['dependency', 'generalization', 'association', 'realization']);
+  expect(new Set(edges.map(item => item.key)).size).toBe(4);
+  const legend = elements(rendered).find(item => item.props.className === 'modulo-uml-legend');
+  expect(strings(legend)).toEqual(['Dependency', 'Inheritance', 'Association (owner → referenced type)', 'Realization']);
+  expect(elements(legend).filter(item => item.props.className === 'modulo-uml-edge-head').map(item => item.props['data-triangle']))
+    .toEqual([false, true, false, true]);
+  const details = region(rendered, labels.details);
+  expect(strings(details)).toEqual(expect.arrayContaining([
+    'Outgoing relationships', 'Payments · Dependency', 'Orders / OrderStore → Payments / PaymentStore · Inheritance',
+    'Orders / OrderStore → Payments / PaymentStore · Association', 'Orders / OrderStore → Payments / PaymentApi · Realization',
+    'backup', 'Source evidence', 'src/orders.ts', 'Line 9', 'backup: PaymentStore;',
+  ]));
+  const pickPayment = region(rendered, labels.modules);
+  pickPayment.props.onChange?.({ currentTarget: { value: 'payments' } });
+  const incoming = region(renderGraph(input, openResourceIn), labels.details);
+  expect(strings(incoming)).toEqual(expect.arrayContaining([
+    'Incoming relationships', 'Orders / OrderStore → Payments / PaymentStore · Association',
+  ]));
+  const evidenceLink = elements(incoming).find(item => item.type === 'a' && strings(item).includes('src/orders.ts'));
+  expect(evidenceLink?.props.href).toBe('dsh-resource://file/session/shop/src/orders.ts');
+  evidenceLink?.props.onClick?.({ preventDefault: vi.fn() });
+  expect(openResourceIn).toHaveBeenCalledExactlyOnceWith('shop', evidenceLink?.props.href, { destination: 'sidebar' });
 });
 
 test('keeps parameter names for saved signatures with expression defaults or non-identifier method names', () => {
