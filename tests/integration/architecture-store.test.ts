@@ -2,56 +2,91 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
+import AgentRegistry from '@deepseek-ai/dsh-agent';
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import { Peer } from '@deepseek-ai/dsh-client-connection';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
 import SessionStore from '@deepseek-ai/dsh-session';
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
+import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
 import { expect, it } from 'vitest';
-import { ArchitectureStore } from '../../src/host/architecture-store.ts';
+import { ProjectService } from '../../src/host/project-service.ts';
+import { ProjectAccessError, ProjectValidationError } from '../../src/host/project-errors.ts';
+import { ArchitectureStore } from '../../src/persistence/architecture-store.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
 
 const graphPath = '.agents/modulo/architecture.json';
+const authoredGraph = { ...sessionGraph, sourceRoot: 'src' };
 
-async function withProject(use: (ctx: Context, store: ArchitectureStore, project: string) => Promise<void>) {
+async function withProject(use: (ctx: Context, projects: ProjectService, project: string, browser: Peer) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'modulo-architecture-'));
   const project = join(root, 'project');
   const ctx = new Context();
   try {
     await mkdir(project);
+    for (const module of authoredGraph.modules) {
+      const path = join(project, module.sourcePaths[0]!);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, '');
+    }
     await ctx.plugin(LocalFileSystem, { cwd: project });
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: project });
-    const store = new ArchitectureStore(ctx.fs);
+    await ctx.plugin(AgentRegistry);
+    const browser = new Peer(ctx, { principal: { kind: 'owner' } });
+    ctx.reflect.provide('connection', { browserPeer: browser });
+    const projects = new ProjectService(ctx);
     try {
-      await use(ctx, store, project);
+      await use(ctx, projects, project, browser);
     } finally {
-      store.close();
+      projects.close();
     }
   } finally {
     try { await ctx.fiber.dispose(); } finally { await rm(root, { recursive: true, force: true }); }
   }
 }
 
-it('assigns distinct project revisions to concurrent saves and reopens the latest graph', async () => {
-  await withProject(async (ctx, store, project) => {
-    const first = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const second = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const signal = new AbortController().signal;
-    const otherGraph = { ...sessionGraph, dependencies: [] };
+async function createAgent(ctx: Context, project: string): Promise<Agent> {
+  const session = ctx.sessions.create(undefined, { meta: { cwd: project } });
+  const agent = { id: session.id, session } as Agent;
+  await ctx.agents.register(agent);
+  return agent;
+}
+
+function execution(agent: Agent, signal = new AbortController().signal): ToolRunContext {
+  // Project use cases consume the caller identity and cancellation from DSH's execution context.
+  return { agent, signal } as ToolRunContext;
+}
+
+function invocation(browser: Peer, signal: AbortSignal): RemoteInvocation {
+  return {
+    request: { namespace: 'modulo', method: 'watchArchitecture', args: {} },
+    service: 'modulo', peer: browser, signal,
+    async *uplink() {},
+  };
+}
+
+it('assigns distinct project revisions to concurrent authorized saves and reopens the latest graph', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const first = await createAgent(ctx, project);
+    const second = await createAgent(ctx, project);
+    const otherGraph = { ...authoredGraph, dependencies: [] };
     const [earlier, latest] = (await Promise.all([
-      store.save(ctx.sandboxPolicy.resolve({ session: first }), sessionGraph, signal),
-      store.save(ctx.sandboxPolicy.resolve({ session: second }), otherGraph, signal),
+      projects.saveForAgent(authoredGraph, execution(first)).then(saved => ({ revision: saved.revision, graph: authoredGraph })),
+      projects.saveForAgent(otherGraph, execution(second)).then(saved => ({ revision: saved.revision, graph: otherGraph })),
     ])).sort((a, b) => a.revision - b.revision);
     expect(earlier?.revision).toBe(1);
     expect(latest?.revision).toBe(2);
-    expect([earlier?.graph, latest?.graph]).toEqual(expect.arrayContaining([sessionGraph, otherGraph]));
+    expect([earlier?.graph, latest?.graph]).toEqual(expect.arrayContaining([authoredGraph, otherGraph]));
 
-    store.close();
-    const reopened = new ArchitectureStore(ctx.fs);
+    projects.close();
+    const reopened = new ProjectService(ctx);
     try {
-      await expect(reopened.get(project, first.id)).resolves.toEqual({ sessionId: first.id, ...latest });
-      await expect(reopened.get(project, second.id)).resolves.toEqual({ sessionId: second.id, ...latest });
+      await expect(reopened.getForAgent(execution(first))).resolves.toEqual({ sessionId: first.id, ...latest });
+      await expect(reopened.getForAgent(execution(second))).resolves.toEqual({ sessionId: second.id, ...latest });
     } finally {
       reopened.close();
     }
@@ -59,33 +94,57 @@ it('assigns distinct project revisions to concurrent saves and reopens the lates
 });
 
 it('preserves the saved project revision when a graph fails validation', async () => {
-  await withProject(async (ctx, store, project) => {
-    const session = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const policy = ctx.sandboxPolicy.resolve({ session });
-    const signal = new AbortController().signal;
-    await store.save(policy, sessionGraph, signal);
-    const invalid = { ...sessionGraph, dependencies: [{ from: 'orders', to: 'missing' }] };
+  await withProject(async (ctx, projects, project) => {
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    await projects.saveForAgent(authoredGraph, run);
+    const invalid = { ...authoredGraph, dependencies: [{ from: 'orders', to: 'missing' }] };
 
-    await expect(store.save(policy, invalid, signal)).rejects.toThrow('Unknown module');
-    await expect(store.get(project, session.id)).resolves.toEqual({ sessionId: session.id, revision: 1, graph: sessionGraph });
+    await expect(projects.saveForAgent(invalid, run)).rejects.toMatchObject({
+      name: 'ProjectValidationError', issues: [expect.stringContaining('Unknown module')],
+    });
+    await expect(projects.saveForAgent(sessionGraph, run)).rejects.toBeInstanceOf(ProjectValidationError);
+    await expect(projects.getForAgent(run)).resolves.toEqual({ sessionId: agent.id, revision: 1, graph: authoredGraph });
   });
 });
 
-it('watches another session’s save, an external replacement, and deletion in the project', async () => {
-  await withProject(async (ctx, store, project) => {
-    const reader = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const writer = ctx.sessions.create(undefined, { meta: { cwd: project } });
+it('rejects an unregistered Agent before reads and writes', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const trusted = await createAgent(ctx, project);
+    const forged = { id: trusted.id, session: trusted.session } as Agent;
+    await expect(projects.getForAgent(execution(forged))).rejects.toThrow('require a live Agent session');
+    await expect(projects.saveForAgent(authoredGraph, execution(forged))).rejects.toThrow('require a live Agent session');
+    await expect(projects.getForAgent(execution(trusted))).resolves.toMatchObject({ revision: 0, graph: null });
+    await expect(projects.getForBrowser({ sessionId: trusted.id }, undefined)).rejects.toBeInstanceOf(ProjectAccessError);
+  });
+});
+
+it('reads legacy graphs from disk while authored saves use source validation', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const agent = await createAgent(ctx, project);
+    await mkdir(dirname(join(project, graphPath)), { recursive: true });
+    await writeFile(join(project, graphPath), JSON.stringify({ revision: 7, graph: sessionGraph }));
+    await expect(projects.getForAgent(execution(agent))).resolves.toEqual({ sessionId: agent.id, revision: 7, graph: sessionGraph });
+    await expect(projects.saveForAgent(authoredGraph, execution(agent))).resolves.toMatchObject({ revision: 8 });
+    await expect(projects.getForAgent(execution(agent))).resolves.toMatchObject({ revision: 8, graph: authoredGraph });
+  });
+});
+
+it('watches another session’s save, an external replacement, and deletion through an authorized browser', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    const reader = await createAgent(ctx, project);
+    const writer = await createAgent(ctx, project);
     const control = new AbortController();
     const signal = AbortSignal.any([control.signal, AbortSignal.timeout(8_000)]);
-    const stream = store.watch(project, reader.id, signal);
+    const stream = projects.watchForBrowser({ sessionId: reader.id }, signal, invocation(browser, signal));
     const empty = { sessionId: reader.id, revision: 0, graph: null };
     try {
       await expect(stream.next()).resolves.toEqual({ done: false, value: empty });
       const next = stream.next();
-      const saved = await store.save(ctx.sandboxPolicy.resolve({ session: writer }), sessionGraph, control.signal);
-      await expect(next).resolves.toEqual({ done: false, value: { sessionId: reader.id, revision: 1, graph: sessionGraph } });
+      const saved = await projects.saveForAgent(authoredGraph, execution(writer, control.signal));
+      await expect(next).resolves.toEqual({ done: false, value: { sessionId: reader.id, revision: 1, graph: authoredGraph } });
 
-      const replacement = { revision: saved.revision, graph: { ...sessionGraph, dependencies: [] } };
+      const replacement = { revision: saved.revision, graph: { ...authoredGraph, dependencies: [] } };
       const file = join(project, graphPath);
       const staged = join(dirname(file), 'replacement.json');
       const replaced = stream.next();
@@ -96,7 +155,6 @@ it('watches another session’s save, an external replacement, and deletion in t
       const removed = stream.next();
       await rm(file);
       await expect(removed).resolves.toEqual({ done: false, value: empty });
-
       const waiting = stream.next();
       control.abort();
       await expect(waiting).resolves.toMatchObject({ done: true });
@@ -107,8 +165,48 @@ it('watches another session’s save, an external replacement, and deletion in t
   });
 }, 10_000);
 
+it('keeps raw persistence independent of graph decoding and preserves malformed saved text', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const agent = await createAgent(ctx, project);
+    const policy = ctx.sandboxPolicy.resolve({ session: agent.session });
+    const run = execution(agent);
+    const raw = new ArchitectureStore(ctx.fs);
+    try {
+      await raw.update(policy, () => ({ text: 'malformed existing document', result: undefined }), run.signal);
+      await expect(raw.read(project, run.signal)).resolves.toBe('malformed existing document');
+      await expect(projects.getForAgent(run)).rejects.toThrow('Invalid architecture graph');
+      await expect(projects.saveForAgent(authoredGraph, run)).rejects.toThrow('Invalid architecture graph');
+      await expect(raw.update(policy, () => { throw new Error('Transformation rejected'); }, run.signal))
+        .rejects.toThrow('Transformation rejected');
+      await expect(raw.read(project, run.signal)).resolves.toBe('malformed existing document');
+    } finally {
+      raw.close();
+    }
+  });
+});
+
+it('publishes a valid lower revision after an external file rollback', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    const agent = await createAgent(ctx, project);
+    const control = new AbortController();
+    const signal = AbortSignal.any([control.signal, AbortSignal.timeout(5_000)]);
+    await projects.saveForAgent(authoredGraph, execution(agent, signal));
+    await projects.saveForAgent({ ...authoredGraph, dependencies: [] }, execution(agent, signal));
+    const stream = projects.watchForBrowser({ sessionId: agent.id }, signal, invocation(browser, signal));
+    try {
+      await expect(stream.next()).resolves.toMatchObject({ value: { revision: 2 } });
+      const next = stream.next();
+      await writeFile(join(project, graphPath), JSON.stringify({ revision: 1, graph: sessionGraph }));
+      await expect(next).resolves.toEqual({ done: false, value: { sessionId: agent.id, revision: 1, graph: sessionGraph } });
+    } finally {
+      control.abort();
+      await stream.return(undefined);
+    }
+  });
+});
+
 it('blocks reads and writes through a symlinked architecture directory', async () => {
-  await withProject(async (ctx, store, project) => {
+  await withProject(async (ctx, projects, project) => {
     const external = join(dirname(project), 'external');
     const externalFile = join(external, 'architecture.json');
     const original = JSON.stringify({ revision: 7, graph: sessionGraph });
@@ -116,11 +214,10 @@ it('blocks reads and writes through a symlinked architecture directory', async (
     await writeFile(externalFile, original);
     await mkdir(join(project, '.agents'));
     await symlink(external, join(project, '.agents', 'modulo'), 'junction');
-    const session = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const signal = new AbortController().signal;
-
-    await expect(store.get(project, session.id)).rejects.toThrow('.agents/modulo must be a project directory');
-    await expect(store.save(ctx.sandboxPolicy.resolve({ session }), { ...sessionGraph, dependencies: [] }, signal))
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    await expect(projects.getForAgent(run)).rejects.toThrow('.agents/modulo must be a project directory');
+    await expect(projects.saveForAgent({ ...authoredGraph, dependencies: [] }, run))
       .rejects.toThrow('.agents/modulo must be a project directory');
     await expect(readFile(externalFile, 'utf8')).resolves.toBe(original);
   });

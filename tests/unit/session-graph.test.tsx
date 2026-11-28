@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
-import type { ArchitectureGraph } from '../../src/contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 import { SessionGraph } from '../../src/client/SessionGraph.tsx';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
@@ -15,7 +15,6 @@ vi.mock('../../src/client/use-architecture-layout.ts', () => ({
 const hooks = vi.hoisted(() => ({
   selected: undefined as string | undefined,
   directory: undefined as string | undefined,
-  stateIndex: 0,
   effects: [] as (() => void)[],
 }));
 vi.mock('react', async importOriginal => {
@@ -26,12 +25,10 @@ vi.mock('react', async importOriginal => {
     useRef: () => ({ current: null }),
     useEffect: (effect: () => void) => { hooks.effects.push(effect); },
     useMemo: <T,>(calculate: () => T) => calculate(),
-    useState: (initial: unknown) => {
-      switch (hooks.stateIndex++) {
-        case 2: return [hooks.selected, (value: string | undefined) => { hooks.selected = value; }];
-        default: return [initial, () => {}];
-      }
-    },
+    useState: (initial: unknown) => [initial, () => {}],
+    useReducer: () => [{ selectedId: hooks.selected }, (patch: { selectedId?: string }) => {
+      if ('selectedId' in patch) hooks.selected = patch.selectedId;
+    }],
   };
 });
 
@@ -100,7 +97,6 @@ beforeEach(() => {
 });
 
 function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn()) {
-  hooks.stateIndex = 0;
   const sourceNavigation = createSourceNavigation({ openResourceIn }, 'shop' as Parameters<typeof createSourceNavigation>[1]);
   const rendered = SessionGraph({ graph: input, labels, sourceNavigation,
     requestedDirectory: hooks.directory, onDirectoryChange: directory => { hooks.directory = directory; } });
@@ -151,7 +147,7 @@ test('opens nested packages, distinguishes external files, and returns through b
   const render = () => renderGraph(input, openResourceIn);
   const nodes = (tree: ReactElement) => elements(region(tree, labels.graph)).filter(element => element.type === 'button');
   let tree = render();
-  expect(nodes(tree).map(node => node.props['aria-label'])).toEqual(['Client', 'Host', 'Logs']);
+  expect(nodes(tree).map(node => node.props['aria-label'])).toEqual(['Client', 'Host']);
   const client = nodes(tree)[0]!;
   expect(client.props['data-package']).toBe(true);
   client.props.onDoubleClick?.();
@@ -176,27 +172,45 @@ test('opens nested packages, distinguishes external files, and returns through b
   expect(hooks.directory).toBe('src/client/orders');
   crumbs.find(element => element.type === 'button' && element.props.children === 'src')?.props.onClick?.();
   expect(hooks.directory).toBeUndefined();
-  expect(nodes(render()).map(node => node.props['aria-label'])).toEqual(['Client', 'Host', 'Logs']);
+  expect(nodes(render()).map(node => node.props['aria-label'])).toEqual(['Client', 'Host']);
 });
 
 test.each(['src', 'src/client'])('clears a saved package when the graph falls back to its root %s', sourceRoot => {
   hooks.directory = 'src/client';
   const scope = region(renderGraph({
     sourceRoot,
-    modules: [{ ...graph.modules[0]!, sourcePaths: [`${sourceRoot}/orders.ts`] }],
-    dependencies: [],
+    modules: [
+      { ...graph.modules[0]!, sourcePaths: [`${sourceRoot}/orders.ts`] },
+      { ...graph.modules[1]!, sourcePaths: [`${sourceRoot}/payments.ts`] },
+    ],
+    dependencies: [{ from: 'orders', to: 'payments' }],
   }), labels.scope);
   const current = elements(scope).find(element => element.props['aria-current'] === 'location');
   expect(current?.props.children).toBe(sourceRoot);
   expect(hooks.directory).toBeUndefined();
 });
 
-test('renders saved module graphs and isolated modules without UML metadata', () => {
-  const diagram = region(renderGraph(graph), labels.graph);
+test('hides isolated files from the graph, chooser and details while keeping connected files', () => {
+  hooks.selected = 'logs';
+  const rendered = renderGraph(graph);
+  const diagram = region(rendered, labels.graph);
   expect(elements(diagram).filter(element => element.type === 'button').map(element => element.props['aria-label']))
-    .toEqual(['Orders', 'Payments', 'Logs']);
+    .toEqual(['Orders', 'Payments']);
+  expect(strings(region(rendered, labels.modules))).toEqual(['Orders', 'Payments']);
+  expect(strings(region(rendered, labels.details))).toContain('Creates orders');
+  expect(strings(rendered)).not.toContain('Records events');
   const edges = elements(diagram).filter(element => element.type === 'path' && element.props.markerEnd);
   expect(edges.map(edge => edge.props['data-kind'])).toEqual(['dependency', 'dependency']);
+});
+
+test('shows an empty display and clears the saved directory when all files become isolated', () => {
+  hooks.directory = 'src/client';
+  const rendered = renderGraph({
+    sourceRoot: 'src', modules: [{ ...graph.modules[0]!, sourcePaths: ['src/client/orders.ts'] }], dependencies: [],
+  });
+  expect(strings(rendered)).toEqual([labels.noModules]);
+  expect(elements(rendered).some(element => element.type === 'select')).toBe(false);
+  expect(hooks.directory).toBeUndefined();
 });
 
 test('identifies UML realization and exposes members and relationship kinds in details', () => {
@@ -231,7 +245,7 @@ test('identifies UML realization and exposes members and relationship kinds in d
   expect(elements(rendered).some(element => element.type === 'h2')).toBe(false);
 });
 
-test('keeps one file card and shows a bounded preview of labeled file and declaration groups', () => {
+test('keeps one card per connected file and shows a bounded preview of member groups', () => {
   const input: ArchitectureGraph = {
     modules: [{
       ...graph.modules[0]!,
@@ -241,12 +255,12 @@ test('keeps one file card and shows a bounded preview of labeled file and declar
         { name: 'OrderReader', kind: 'interface', attributes: [], operations: [] },
         { name: 'OrderCache', kind: 'class', attributes: ['keys'], operations: [] },
       ],
-    }],
-    dependencies: [],
+    }, graph.modules[1]!],
+    dependencies: [{ from: 'orders', to: 'payments' }],
   };
   const rendered = renderGraph(input);
   const cards = elements(region(rendered, labels.graph)).filter(element => element.type === 'button');
-  expect(cards.map(card => card.props['aria-label'])).toEqual(['Orders']);
+  expect(cards.map(card => card.props['aria-label'])).toEqual(['Orders', 'Payments']);
   const titles = elements(cards[0]!).filter(item => item.props.className === 'modulo-uml-group-title');
   expect(titles.map(strings)).toEqual([['File members'], ['Class', ' ', 'OrderStore'], ['Interface', ' ', 'OrderReader']]);
   const members = elements(cards[0]!).filter(item => item.props.className === 'modulo-uml-group-member');
@@ -301,8 +315,8 @@ test('keeps parameter names for saved signatures with expression defaults or non
         '+ "load"(value: string)',
         '+ [Symbol.iterator](value: number)',
       ] },
-    }],
-    dependencies: [],
+    }, graph.modules[1]!],
+    dependencies: [{ from: 'orders', to: 'payments' }],
   };
   const details = strings(region(renderGraph(input), labels.details));
   expect(details.slice(details.indexOf(labels.operations) + 1, details.indexOf(labels.outgoing))).toEqual([

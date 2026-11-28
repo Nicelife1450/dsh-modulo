@@ -15,7 +15,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools';
 import { executeToolBatch, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline';
 import { expect, test } from 'vitest';
-import { ArchitectureStore } from '../../src/host/architecture-store.ts';
+import { ProjectService } from '../../src/host/project-service.ts';
 import { registerArchitectureTools } from '../../src/host/architecture-tools.ts';
 
 const graph = {
@@ -60,7 +60,7 @@ async function withHost(use: (ctx: Context, unload: () => Promise<void>) => Prom
         execute: input => executeToolBatch(input, pipeline, () => 10),
       });
     });
-    const store = new ArchitectureStore(ctx.fs);
+    const store = new ProjectService(ctx);
     try {
       const registration = ctx.inject(['tools', 'agents', 'sessions', 'fs', 'sandboxPolicy'], toolCtx => { registerArchitectureTools(toolCtx, store); });
       await registration;

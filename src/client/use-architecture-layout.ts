@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 import { layoutArchitecture } from './architecture-layout.ts';
 import type { ArchitectureLayout } from './architecture-layout.ts';
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { projectArchitecture } from '../../src/client/architecture-scope.ts';
-import type { ArchitectureGraph } from '../../src/contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 
 const graph: ArchitectureGraph = {
   sourceRoot: 'src',
@@ -21,7 +21,7 @@ const ids = ({ modules }: ArchitectureGraph) => modules.map(module => module.id)
 
 test('projects only immediate children at the root and deduplicates aggregate dependencies', () => {
   const root = projectArchitecture(graph);
-  expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts', 'skill']);
+  expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts']);
   expect(root.external.size).toBe(0);
   expect(root.graph.dependencies).toEqual([
     { from: 'package:src/client', to: 'package:src/host' },
@@ -77,4 +77,57 @@ test('projects the workspace root and falls back to the root when a package disa
   expect(workspace.graph.dependencies).toEqual([{ from: 'package:src', to: 'config' }]);
   expect(projectArchitecture(graph, 'src/client/removed').directory).toBe('src');
   expect(projectArchitecture(graph, 'src-other').directory).toBe('src');
+});
+
+const file = (id: string, path: string) => ({ id, name: id, responsibility: id, sourcePaths: [path] });
+
+test('hides isolated files and empty packages while preserving incoming-only endpoints', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('caller', 'src/callers/index.ts'), file('target', 'src/targets/index.ts'),
+      file('isolated', 'src/unused/nested/file.ts'), file('standalone', 'src/standalone.ts')],
+    dependencies: [{ from: 'caller', to: 'target' }],
+  };
+  const original = structuredClone(input);
+  const overview = projectArchitecture(input);
+  expect(ids(overview.graph)).toEqual(['package:src/callers', 'package:src/targets']);
+  expect([...overview.packages.values()]).toEqual(['src/callers', 'src/targets']);
+  expect(ids(projectArchitecture(input, 'src/targets').graph)).toEqual(['target']);
+  expect(projectArchitecture(input, 'src/unused/nested').directory).toBe('src');
+  expect(input).toEqual(original);
+});
+
+test('keeps packages with internal relationships even when their overview has no edges', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('a', 'src/feature/a.ts'), file('b', 'src/feature/b.ts'), file('unused', 'src/unused/index.ts')],
+    dependencies: [{ from: 'a', to: 'b', kind: 'association' }],
+  };
+  const overview = projectArchitecture(input);
+  expect(ids(overview.graph)).toEqual(['package:src/feature']);
+  expect(overview.graph.dependencies).toEqual([]);
+  expect(ids(projectArchitecture(input, 'src/feature').graph)).toEqual(['a', 'b']);
+});
+
+test('filters legacy flat graphs and restores files when a relationship is added', () => {
+  const input: ArchitectureGraph = {
+    modules: [file('a', 'a.ts'), file('b', 'b.ts'), file('isolated', 'isolated.ts')],
+    dependencies: [{ from: 'a', to: 'b', kind: 'realization' }],
+  };
+  expect(ids(projectArchitecture(input).graph)).toEqual(['a', 'b']);
+  expect(ids(projectArchitecture({ ...input, dependencies: [...input.dependencies, { from: 'isolated', to: 'a' }] }).graph))
+    .toEqual(['a', 'b', 'isolated']);
+  expect(projectArchitecture({ ...input, dependencies: [] }).graph.modules).toEqual([]);
+});
+
+test('clears a previously visible package when its final relationship is removed', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('a', 'src/feature/a.ts'), file('b', 'src/feature/b.ts')],
+    dependencies: [],
+  };
+  const scope = projectArchitecture(input, 'src/feature');
+  expect(scope.directory).toBe('src');
+  expect(scope.graph).toMatchObject({ modules: [], dependencies: [] });
+  expect(scope.packages.size).toBe(0);
 });

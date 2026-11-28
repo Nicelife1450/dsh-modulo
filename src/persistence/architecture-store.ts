@@ -1,11 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Context } from '@deepseek-ai/cordis';
 import type { FsTarget, FsVersion } from '@deepseek-ai/dsh-fs';
-import { architectureGraphSchema, projectArchitectureSchema } from '../contracts/session-architecture.ts';
-import type { SavedArchitecture, SessionArchitecture } from '../contracts/session-architecture.ts';
 
-type FileRecord = Omit<SavedArchitecture, 'sessionId'>;
 type GraphFile = { target: FsTarget; version?: FsVersion };
+type WritePolicy = NonNullable<Parameters<Context['fs']['writeText']>[4]>;
 
 export const projectArchitecturePath = '.agents/modulo/architecture.json';
 
@@ -13,10 +11,15 @@ function errorCode(error: unknown): unknown {
   return error && typeof error === 'object' && 'code' in error ? error.code : undefined;
 }
 
+/** Project-file I/O and atomic publication, independent of the architecture data model. */
 export class ArchitectureStore {
   private readonly lifetime = new AbortController();
 
   constructor(private readonly fs: Context['fs']) {}
+
+  private signal(requestSignal?: AbortSignal): AbortSignal {
+    return AbortSignal.any([this.lifetime.signal, ...(requestSignal ? [requestSignal] : [])]);
+  }
 
   private async graphFile(root: FsTarget, signal: AbortSignal): Promise<GraphFile> {
     const opts = { cwd: this.fs.processPath(root), signal };
@@ -33,42 +36,37 @@ export class ArchitectureStore {
     return { target, version: entry?.version };
   }
 
-  private async readRecord(target: FsTarget, signal: AbortSignal): Promise<FileRecord> {
-    const text = await this.fs.readText(target, signal);
-    try {
-      return projectArchitectureSchema.parse(JSON.parse(text));
-    } catch (error) {
-      throw new Error(`Invalid architecture graph in ${projectArchitecturePath}.`, { cause: error });
-    }
-  }
-
-  async get(workspace: string, sessionId: string, requestSignal?: AbortSignal): Promise<SessionArchitecture> {
-    const signal = AbortSignal.any([this.lifetime.signal, ...(requestSignal ? [requestSignal] : [])]);
+  async read(workspace: string, requestSignal?: AbortSignal): Promise<string | undefined> {
+    const signal = this.signal(requestSignal);
     const root = await this.fs.resolve(workspace, { signal });
     const { target, version } = await this.graphFile(root, signal);
-    return version === undefined ? { sessionId, revision: 0, graph: null } : { sessionId, ...await this.readRecord(target, signal) };
+    return version === undefined ? undefined : this.fs.readText(target, signal);
   }
 
-  async save(policy: NonNullable<Parameters<Context['fs']['writeText']>[4]>, input: unknown, requestSignal: AbortSignal): Promise<FileRecord> {
-    const graph = architectureGraphSchema.parse(input);
-    const signal = AbortSignal.any([this.lifetime.signal, requestSignal]);
+  /** Re-run the caller's transformation on the newest text after a CAS conflict. */
+  async update<Result>(
+    policy: WritePolicy,
+    transform: (previous: string | undefined) => { text: string; result: Result },
+    requestSignal: AbortSignal,
+  ): Promise<Result> {
+    const signal = this.signal(requestSignal);
     const root = await this.fs.resolve(policy.workspaceRoot, { signal });
     for (let attempt = 0; ; attempt++) {
       try {
         const { target, version } = await this.graphFile(root, signal);
-        const previous = version === undefined ? undefined : await this.readRecord(target, signal);
-        const record = projectArchitectureSchema.parse({ revision: (previous?.revision ?? 0) + 1, graph });
-        await this.fs.writeText(target, `${JSON.stringify(record, null, 2)}\n`,
+        const previous = version === undefined ? undefined : await this.fs.readText(target, signal);
+        const { text, result } = transform(previous);
+        await this.fs.writeText(target, text,
           version === undefined ? { kind: 'createIfAbsent' } : { kind: 'replaceIfVersion', version }, signal, policy);
-        return record;
+        return result;
       } catch (error) {
         if (attempt >= 3 || !['FS_NOT_OBSERVED', 'FS_STALE_VERSION', 'FS_NOT_FOUND'].includes(String(errorCode(error)))) throw error;
       }
     }
   }
 
-  async *watch(workspace: string, sessionId: string, requestSignal: AbortSignal): AsyncGenerator<SessionArchitecture> {
-    const signal = AbortSignal.any([this.lifetime.signal, requestSignal]);
+  async *watch(workspace: string, requestSignal: AbortSignal): AsyncGenerator<string | undefined> {
+    const signal = this.signal(requestSignal);
     try {
       const root = await this.fs.resolve(workspace, { signal });
       let lastVersion: FsVersion | undefined;
@@ -76,12 +74,13 @@ export class ArchitectureStore {
       while (!signal.aborted) {
         const { target, version } = await this.graphFile(root, signal);
         if (initial || version !== lastVersion) {
-          const record = version === undefined ? undefined : await this.readRecord(target, signal).catch(error => {
+          const text = version === undefined ? undefined : await this.fs.readText(target, signal).catch(error => {
             if (errorCode(error) !== 'FS_NOT_FOUND') throw error;
+            return undefined;
           });
           initial = false;
-          lastVersion = record ? version : undefined;
-          yield record ? { sessionId, ...record } : { sessionId, revision: 0, graph: null };
+          lastVersion = text === undefined ? undefined : version;
+          yield text;
         }
         // Checking the file version also detects creation, atomic replacement and Git checkout.
         await delay(750, undefined, { signal, ref: false });

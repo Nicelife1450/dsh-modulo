@@ -2,17 +2,14 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-session';
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
-import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
-import { ZodError } from 'zod';
 import {
   architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
   architectureOperationsDescription, architectureRelationshipDescription, architectureSourcePathsDescription,
-  architectureSourceRootDescription, authoredArchitectureGraphSchema, legacySourceDirectoryDescription,
+  architectureSourceRootDescription, legacySourceDirectoryDescription,
   legacySourcePathsDescription, umlClassifierKinds, umlDeclarationKinds, umlRelationshipKinds,
-} from '../contracts/session-architecture.ts';
-import type {} from '@deepseek-ai/dsh-sandbox-policy';
-import { verifyArchitectureSources } from './architecture-sources.ts';
-import type { ArchitectureStore } from './architecture-store.ts';
+} from '../contracts/architecture-model.ts';
+import type { ProjectService } from './project-service.ts';
+import { ProjectValidationError } from './project-errors.ts';
 
 const sourceRootProperty = { type: 'string', description: architectureSourceRootDescription } as const;
 const memberProperties = {
@@ -123,15 +120,7 @@ function rejectUnknownArguments(args: object, allowed: readonly string[]): void 
 }
 
 /** Register read and write tools in the Host's ordinary DSH tool registry. */
-export function registerArchitectureTools(ctx: Context, store: ArchitectureStore) {
-  function requireSession({ agent, signal }: ToolRunContext) {
-    signal.throwIfAborted();
-    if (!agent || ctx.agents.get(agent.id) !== agent || ctx.sessions.get(agent.id) !== agent.session) {
-      throw new Error('Architecture tools require a live Agent session in the current DSH profile.');
-    }
-    return agent.session;
-  }
-
+export function registerArchitectureTools(ctx: Context, projects: ProjectService) {
   return ctx.effect(function* () {
     yield ctx.tools.register(defineTool({
       name: 'modulo_get_architecture',
@@ -150,8 +139,7 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
       },
       async execute(args, execution) {
         rejectUnknownArguments(args, []);
-        const session = requireSession(execution);
-        return store.get(session.header.cwd ?? ctx.sandboxPolicy.workspaceRoot, session.id, execution.signal);
+        return projects.getForAgent(execution);
       },
     }));
     yield ctx.tools.register(defineTool({
@@ -171,22 +159,12 @@ export function registerArchitectureTools(ctx: Context, store: ArchitectureStore
       },
       async execute(args, execution) {
         rejectUnknownArguments(args, ['graph']);
-        const session = requireSession(execution);
-        let graph;
         try {
-          graph = authoredArchitectureGraphSchema.parse(args.graph);
-        } catch (error: unknown) {
-          if (!(error instanceof ZodError)) throw error;
-          throw new ToolArgsError(error.issues.map(issue => {
-            const path = issue.path.reduce<string>((key, segment) => typeof segment === 'number'
-              ? `${key}[${segment}]` : `${key}.${String(segment)}`, 'graph');
-            return `${path}: ${issue.message}`;
-          }));
+          return await projects.saveForAgent(args.graph, execution);
+        } catch (error) {
+          if (error instanceof ProjectValidationError) throw new ToolArgsError(error.issues);
+          throw error;
         }
-        const policy = ctx.sandboxPolicy.resolve({ session });
-        await verifyArchitectureSources(ctx.fs, policy.workspaceRoot, graph, execution.signal);
-        const saved = await store.save(policy, graph, execution.signal);
-        return { revision: saved.revision, moduleCount: saved.graph.modules.length, dependencyCount: saved.graph.dependencies.length };
       },
     }));
   }, 'modulo: architecture tools');

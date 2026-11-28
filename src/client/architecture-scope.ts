@@ -1,4 +1,4 @@
-import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 
 type Module = ArchitectureGraph['modules'][number];
 type Dependency = ArchitectureGraph['dependencies'][number];
@@ -14,6 +14,10 @@ function relativeTo(path: string, directory: string): string | undefined {
 }
 
 export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory?: string) {
+  // Filter against the full file graph before package aggregation: an internally
+  // connected package can have no overview edges and must still remain visible.
+  const connected = new Set(graph.dependencies.flatMap(({ from, to }) => [from, to]));
+  graph = { ...graph, modules: graph.modules.filter(module => connected.has(module.id)) };
   const packages = new Map<string, string>();
   const external = new Set<string>();
   const root = graph.sourceRoot;

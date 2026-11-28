@@ -15,7 +15,7 @@ const shared = {
   logLevel: 'info',
 };
 
-await Promise.all([
+const [, client] = await Promise.all([
   build({
     ...shared,
     platform: 'node',
@@ -27,6 +27,7 @@ await Promise.all([
   build({
     ...shared,
     platform: 'browser',
+    metafile: true,
     format: 'cjs',
     minify: true,
     entryPoints: ['src/client/index.tsx'],
@@ -37,3 +38,11 @@ await Promise.all([
     footer: { js: 'return module.exports;\n}});' },
   }),
 ]);
+
+// Verify the actual browser dependency graph, including dependencies hidden behind re-exports.
+const publicContractInputs = new Set(['src/contracts/architecture-protocol.ts', 'src/contracts/architecture-model.ts']);
+const hostInputs = Object.keys(client.metafile.inputs).filter(input => {
+  const normalized = input.replaceAll('\\', '/');
+  return normalized.startsWith('src/') && !normalized.startsWith('src/client/') && !publicContractInputs.has(normalized);
+});
+if (hostInputs.length) throw new Error(`Host implementation leaked into browser bundle: ${hostInputs.join(', ')}`);

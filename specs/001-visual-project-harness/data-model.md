@@ -1,6 +1,7 @@
 # Data Model · 项目共享架构图
 
-**修订日期** 2026-11-27\
+
+**修订日期** 2026-11-28\
 **范围** 本次更新记录已确认的行为与[分层架构](architecture.md)约束，沿用现有图字段和持久化格式。
 
 ## 项目文件和会话读取
@@ -36,16 +37,18 @@ Host 为浏览器读取和订阅补上已授权的 `sessionId`，用来关联请
 | `ArchitectureDependency.member` | 关联必填，使用保存目标引用的字段或属性在源码中的确切名称。 |
 | `ArchitectureDependency.evidence` | 继承、实现和关联必填。包含源码文件内的一基行号 `line` 和逐字摘录 `text`。若源码使用目标的别名，填 `targetReference`。 |
 
-关系中的声明名、`member` 和 `evidence` 继续保存并按既有规则校验；文件级 `members` 和类型级 `declarations` 也继续用于成员展示。关系列表的精简只改变 UI，不删除或放宽这些字段。外部用户项目的声明名、源码路径和摘录保留确切拼写，标识不做自然语言翻译；节点标题、成员标签与方法签名继续按既有 PascalCase／lowerCamelCase 及精简签名规则展示。modulo 自身的 Controller／Service／Adapter 文件后缀规则不约束其他项目提交的架构图。
+关系中的声明名、`member` 和 `evidence` 继续保存并按既有规则校验；文件级 `members` 和类型级 `declarations` 也继续用于成员展示。关系列表的精简只改变 UI，不删除或放宽这些字段。外部用户项目的声明名、源码路径和摘录保留确切拼写，标识不做自然语言翻译；节点标题、成员标签与方法签名继续按既有 PascalCase／lowerCamelCase 及精简签名规则展示。modulo 自身的目录依赖规则不约束其他项目提交的架构图。
 
 ## 浏览器状态与展示
 
-浏览器 Controller 维护页面挂载、节点选中、图或列表焦点、缩放、包导航和任务有效期，并启停页面对订阅的使用；SubscriptionService 负责运行流的重连、顺序、取消和清理。当前包目录按 DSH 会话分别保存在浏览器 Client 注册的生命周期内：进入嵌套包后从 **modulo** 切回 Chat，再返回 **modulo**，仍显示该会话最后的包目录；切换会话时各自恢复。目录记忆不写入图文件或 Remote 消息。原目录被移除或成为新的源码根时，归一化为有效总览并清理旧目录记录。整页刷新或结束该注册生命周期后，目录回到图的源码根；项目共享图仍从文件恢复。此目录规则不新增选择或缩放的持久化承诺。
+孤立文件的隐藏只发生在前端投影：以完整已保存图的所有关系端点确定可见文件，任何关系种类的入边或出边都保留该文件。过滤先于目录包聚合，因此只有内部关系而没有包外连线的包仍显示；只含孤立文件的包不显示。没有sourceRoot的旧图同样过滤。当前目录因最后一条关系消失而不可见时回总览并清理会话目录记忆；全图均孤立时显示英文 No connected files to display.。保存的数据和修订号不因显示过滤而改变。
+
+浏览器视图 维护页面挂载、节点选中、图或列表焦点、缩放、包导航和任务有效期，并启停页面对订阅的使用；前端订阅模块 负责运行流的重连、顺序、取消和清理。当前包目录按 DSH 会话分别保存在浏览器 Client 注册的生命周期内：进入嵌套包后从 **modulo** 切回 Chat，再返回 **modulo**，仍显示该会话最后的包目录；切换会话时各自恢复。目录记忆不写入图文件或 Remote 消息。原目录被移除或成为新的源码根时，归一化为有效总览并清理旧目录记录。整页刷新或结束该注册生命周期后，目录回到图的源码根；项目共享图仍从文件恢复。此目录规则不新增选择或缩放的持久化承诺。
 
 modulo 自有 UI 文案使用英文；Agent 提交的职责描述逐字展示。外部项目标识不做自然语言翻译，节点标题、成员标签和方法签名保留既有格式化规则。详情的两个关系列表固定名为 `Depends on` 和 `Used by`，每项只展示 `node name · kind`。路径、两端声明、`Member` 和 `Source evidence` 不出现在这两个列表中。源码路径、文件打开入口及节点成员仍在各自既有位置展示。
 
 ## 内部职责边界
 
-[分层架构](architecture.md)采用封闭分层架构（Closed Layered Architecture），统一浏览器与 Host 的逻辑层：Presentation → Business → Resources。Controller 通过 Service 的公开入口及公开类型使用业务能力；业务计算、图校验、源码匹配和工作流属于 Service；文件系统、原始源码事实、ELK I/O 和 wire transport 属于 Adapter。相邻层向下使用公开入口，同层可以依赖，所有普通、类型、动态导入及重导出均禁止跳层或向上。顶层 Controller 不直接导入 Resource Adapter。入口与资产启动包装器按明确的 bootstrap 范围单列。本节记录待实施的内部边界，不增加图字段或改变产品行为。
+[分层架构](architecture.md)按前端、后端服务与数据持久化划分逻辑职责，公开契约单列 contracts。生产目录为 host/client/contracts/persistence，依赖矩阵覆盖类型、动态导入、转发和别名。client 只通过精确 contracts/architecture-protocol.ts 公开入口跨目录取得图及订阅，显示计算仍在前端；contracts 整目录 browser-safe，结构校验与兼容模型位于 contracts/architecture-model.ts。服务负责授权、图校验、源码匹配、记录解释与修订号，源码事实通过 DSH 文件系统读取。持久化仅提供原始文本及版本保护，不导入上层模型；原子更新回调由服务计算完整保存记录。Host 与 Skill 入口归 host，所有生产文件归四目录，没有根目录例外。本次不增加图字段或改变线协议。
 
 图的数据契约与示例见[架构数据契约](contracts/project-artifacts.md)。

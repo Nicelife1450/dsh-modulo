@@ -6,9 +6,9 @@ import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/clie
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots';
-import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-remote.ts';
-import type { ArchitectureRemote } from '../contracts/architecture-remote.ts';
-import type { SessionArchitecture } from '../contracts/session-architecture.ts';
+import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-protocol.ts';
+import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
+import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
 import { subscribeArchitecture } from './ArchitectureSubscription.ts';
 import type { ArchitectureSubscription } from './ArchitectureSubscription.ts';
 import { SessionGraph } from './SessionGraph.tsx';
@@ -55,7 +55,7 @@ const en = {
   outgoing: 'Depends on',
   incoming: 'Used by',
   none: 'None',
-  noModules: 'This diagram has no modules.',
+  noModules: 'No connected files to display.',
 };
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {

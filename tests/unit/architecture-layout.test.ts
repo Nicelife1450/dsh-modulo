@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { layoutArchitecture, packageTabHeight, packageTabWidth } from '../../src/client/architecture-layout.ts';
 import type { ArchitectureLayout } from '../../src/client/architecture-layout.ts';
-import type { ArchitectureGraph } from '../../src/contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 
 type GraphModule = ArchitectureGraph['modules'][number];
 type Position = { x: number; y: number };

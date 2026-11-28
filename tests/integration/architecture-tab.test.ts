@@ -6,9 +6,9 @@ import * as clientRegistry from '@deepseek-ai/dsh-typert-registry/client';
 import { build } from 'esbuild';
 import React from 'react';
 import { expect, test, vi } from 'vitest';
-import type { ArchitectureRemote } from '../../src/contracts/architecture-remote.ts';
+import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
 import type { SourceNavigation } from '../../src/client/source-navigation.ts';
-import type { SessionArchitecture } from '../../src/contracts/session-architecture.ts';
+import type { SessionArchitecture } from '../../src/contracts/architecture-model.ts';
 
 interface Entry {
   name: string;

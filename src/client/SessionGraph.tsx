@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/session-architecture.ts';
+import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/architecture-protocol.ts';
 import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreviewLimit,
   packageTabHeight, packageTabWidth } from './architecture-layout.ts';
 import { useArchitectureLayout } from './use-architecture-layout.ts';
@@ -111,9 +111,17 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const viewport = useRef<HTMLDivElement>(null);
   const viewedScope = useRef<{ directory?: string }>();
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-  const [zoom, setZoom] = useState<number | 'fit'>();
-  const [selectedId, select] = useState<string>();
-  const [failedSource, setFailedSource] = useState<{ moduleId: string; path: string }>();
+  type Interaction = {
+    zoom?: number | 'fit';
+    selectedId?: string;
+    failedSource?: { moduleId: string; path: string };
+  };
+  const [{ zoom, selectedId, failedSource }, updateInteraction] = useReducer(
+    (state: Interaction, patch: Partial<Interaction>): Interaction => ({ ...state, ...patch }), {},
+  );
+  const setZoom = (zoom: Interaction['zoom']) => updateInteraction({ zoom });
+  const select = (selectedId: string | undefined) => updateInteraction({ selectedId });
+  const setFailedSource = (failedSource: Interaction['failedSource']) => updateInteraction({ failedSource });
   const projected = useMemo(() => {
     const scope = projectArchitecture(savedGraph, requestedDirectory);
     return {

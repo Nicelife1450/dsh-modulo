@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { architectureGraphSchema, sessionArchitectureSchema } from '../../src/contracts/session-architecture.ts';
+import { architectureGraphSchema, sessionArchitectureSchema } from '../../src/contracts/architecture-model.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
 
 function issues(graph: unknown) {

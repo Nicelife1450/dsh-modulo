@@ -4,8 +4,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-skill';
 
 export async function registerArchitectureSkill(ctx: Context): Promise<void> {
-  // This source module and the bundled Host entry are both directly below the package root.
-  const path = fileURLToPath(new URL('../skills/modulo-architecture/SKILL.md', import.meta.url));
+  // Resolve the package export so source and bundled modules use the same asset location.
+  const path = fileURLToPath(import.meta.resolve('@local/modulo/skills/modulo-architecture/SKILL.md'));
   const markdown = await readFile(path, 'utf8');
   const [, name, description, body] = /^---\r?\nname: ([a-z0-9-]+)\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n([\s\S]+)$/u.exec(markdown) ?? [];
   const content = body?.trim();

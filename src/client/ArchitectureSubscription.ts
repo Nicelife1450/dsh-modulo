@@ -1,5 +1,5 @@
-import type { ArchitectureRemote } from '../contracts/architecture-remote.ts';
-import type { SessionArchitecture } from '../contracts/session-architecture.ts';
+import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
+import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
 
 export interface ArchitectureSubscription {
   readonly status: 'loading' | 'live' | 'reconnecting' | 'failed';

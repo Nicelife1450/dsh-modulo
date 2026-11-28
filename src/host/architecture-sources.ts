@@ -1,8 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { FsTarget } from '@deepseek-ai/dsh-fs';
-import { ToolArgsError } from '@deepseek-ai/dsh-tools';
-import { isUnderSourceRoot } from '../contracts/session-architecture.ts';
-import type { AuthoredArchitectureGraph } from '../contracts/session-architecture.ts';
+import { ProjectValidationError } from './project-errors.ts';
+import { isUnderSourceRoot } from '../contracts/architecture-model.ts';
+import type { AuthoredArchitectureGraph } from '../contracts/architecture-model.ts';
 
 function hasReference(text: string, name: string): boolean {
   const literal = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -98,5 +98,5 @@ export async function verifyArchitectureSources(
     }
   }
   signal.throwIfAborted();
-  if (errors.length > 0) throw new ToolArgsError(errors);
+  if (errors.length > 0) throw new ProjectValidationError(errors);
 }

@@ -1,5 +1,6 @@
 # Web 与 Agent 契约
 
+
 **修订日期** 2026-11-27\
 **范围** 保留现有工具、Remote、项目文件与交互契约；内部重构遵循[分层架构](../architecture.md)，不新增 wire-format 或产品功能。
 
@@ -37,10 +38,10 @@ modulo 自有 UI 固定使用英文，沿用现有主题和 DSH 会话视图能�
 
 Host 将随包的英文 Skill `modulo-architecture` 注册到 DSH 的 `skills` 服务。用户在当前会话发送 `/modulo-architecture` 后，DSH 向该次模型请求注入 Skill 正文。Agent 在当前会话回复和调用工具。图以工具成功保存的结果为准，浏览器 Remote 负责读取和订阅。
 
-## 重构后的内部接入边界（待实施）
+## 重构后的内部接入边界
 
-浏览器与 Host 采用封闭分层架构（Closed Layered Architecture），使用同一组逻辑层 Presentation → Business → Resources；执行位置不构成另一套分层。Controller 负责 React/UI、包展示、页面挂载、选择、缩放、导航和任务有效期，并启停页面对订阅的使用；Service 负责计算、图校验、源码匹配与工作流，其中 SubscriptionService 管理运行流的重连、顺序、取消和清理；Adapter 负责文件系统、原始源码事实、ELK I/O 和 wire transport。Controller 通过 Service 公开入口和公开类型使用能力，Service 通过 Adapter 公开入口取得外部事实或执行 I/O。
+逻辑职责分为前端、后端服务与数据持久化，公开契约单列 contracts，四目录不是严格相邻四层。client 只依赖本目录及精确 contracts/architecture-protocol.ts 公开入口，不能导入 Host 或持久化。host 可依赖 host/contracts/persistence，contracts 和 persistence 各自仅依赖本目录；contracts 整目录 browser-safe。服务层的工具与 Remote 入口复用 ProjectService，由它完成可信调用者授权、会话目录解析、图及源码校验、记录解释和修订号计算。
 
-相邻层可向下依赖，同层可依赖。普通导入、类型导入、动态导入与重导出均不得跳层或向上，顶层 Controller 不直接导入 Resource Adapter。modulo 自身源码在 `src/presentation/` 使用 `*-controller.ts[x]`，在 `src/services/` 使用 `*-service.ts`，在 `src/resources/` 使用 `*-adapter.ts`；名称采用所属层后缀，不设置统一 `Graph` 前缀，也不约束用户项目的节点和源码命名。入口与资产启动包装器按单独的 bootstrap 范围在[分层架构](../architecture.md)逐项明确；该范围不把 UI 或页面生命周期职责移出 Controller，运行流的生命周期管理仍由 SubscriptionService 承担。
+persistence/architecture-store 只提供原始文本读写和变化观察，不导入 contracts 图模型或 Host 服务。服务在原子更新回调中根据最近文本计算新记录；持久化负责实际路径、DSH策略、版本保护、有限冲突重试和取消。
 
-这些是 FR-011 至 FR-013 的实施与验收约束。现有工具身份、参数、结果、订阅帧、持久化记录及 UI 行为继续成立；文档更新不表示重构或浏览器回归已完成。
+普通、类型、动态导入、重导出和路径别名均服从目录矩阵。前端投影、布局、订阅反馈与页面交互在 client；Host 入口与静态 Skill 归 host，没有根目录生产文件例外；文件后缀按职责选择，不再统一 Controller／Service／Adapter。具体范围见[分层架构](../architecture.md)。既有工具身份、参数、响应、订阅帧、持久化和 UI 行为保持。

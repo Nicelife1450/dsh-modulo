@@ -1,6 +1,6 @@
 import elkBundle from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ELKConstructorArguments, ElkNode, ElkPoint } from 'elkjs';
-import type { ArchitectureGraph } from '../contracts/session-architecture.ts';
+import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 
 type ArchitectureModule = ArchitectureGraph['modules'][number];
 type ArchitectureEdge = ArchitectureGraph['dependencies'][number];

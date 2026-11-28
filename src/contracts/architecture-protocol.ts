@@ -1,8 +1,8 @@
 import type { InvocationDescriptor, RemoteResult, RemoteStreamHandle, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry/types';
 import { z } from 'zod';
-import { sessionArchitectureSchema } from './session-architecture.ts';
-import type { SessionArchitecture } from './session-architecture.ts';
+import { sessionArchitectureSchema } from './architecture-model.ts';
+import type { SessionArchitecture } from './architecture-model.ts';
 
 const packageName = '@local/modulo';
 const service = 'modulo';
@@ -51,3 +51,7 @@ declare module '@deepseek-ai/dsh-typert-protocol/types' {
   interface TypertRemoteNamespaceMap { readonly modulo: ArchitectureRemote }
   interface RemoteErrorDetailsMap { 'modulo/forbidden': Record<string, never> }
 }
+
+// Public browser-safe graph types; Host implementations are never re-exported here.
+export type { ArchitectureGraph, AuthoredArchitectureGraph, SavedArchitecture, SessionArchitecture } from './architecture-model.ts';
+export { umlRelationshipKinds } from './architecture-model.ts';
