@@ -51,19 +51,22 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
 
   const dependencies: Dependency[] = [];
   const packagePairs = new Set<string>();
+  function exposeExternal(id: string): string | undefined {
+    const file = files.get(id);
+    if (file === undefined) return undefined;
+    visible.set(id, file);
+    external.add(id);
+    return id;
+  }
   for (const edge of graph.dependencies) {
-    const from = grouped.get(edge.from);
-    if (from === undefined) continue;
+    let from = grouped.get(edge.from);
     let to = grouped.get(edge.to);
-    if (to === undefined && directory !== root) {
-      const file = files.get(edge.to);
-      if (file !== undefined) {
-        to = file.id;
-        visible.set(to, file);
-        external.add(to);
-      }
-    }
-    if (to === undefined || from === to) continue;
+    // Test original directory membership, never the external files already exposed:
+    // both incoming and outgoing boundary edges are one hop, including at the root.
+    if (from === undefined && to === undefined) continue;
+    from ??= exposeExternal(edge.from);
+    to ??= exposeExternal(edge.to);
+    if (from === undefined || to === undefined || from === to) continue;
     if (!packages.has(from) && !packages.has(to)) {
       dependencies.push(edge);
       continue;

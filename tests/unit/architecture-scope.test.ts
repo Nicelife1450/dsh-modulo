@@ -19,32 +19,36 @@ const graph: ArchitectureGraph = {
 
 const ids = ({ modules }: ArchitectureGraph) => modules.map(module => module.id);
 
-test('projects only immediate children at the root and deduplicates aggregate dependencies', () => {
+test('projects root children and directly connected outside-root files with aggregate dependencies', () => {
   const root = projectArchitecture(graph);
-  expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts']);
-  expect(root.external.size).toBe(0);
+  expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts', 'config']);
+  expect([...root.external]).toEqual(['config']);
   expect(root.graph.dependencies).toEqual([
     { from: 'package:src/client', to: 'package:src/host' },
     { from: 'package:src/host', to: 'package:src/client' },
     { from: 'package:src/host', to: 'package:src/contracts' },
+    { from: 'package:src/client', to: 'config' },
   ]);
 });
 
-test('projects nested scopes and keeps only directly used external files', () => {
+test('projects nested scopes with directly used external files and external callers', () => {
   const client = projectArchitecture(graph, 'src/client');
-  expect(ids(client.graph)).toEqual(['package:src/client/helpers', 'index', 'service', 'config']);
-  expect([...client.external]).toEqual(['service', 'config']);
+  expect(ids(client.graph)).toEqual(['package:src/client/helpers', 'index', 'service', 'observer', 'config']);
+  expect([...client.external]).toEqual(['service', 'observer', 'config']);
   expect(client.graph.dependencies).toEqual([
     { from: 'index', to: 'package:src/client/helpers' },
     { from: 'package:src/client/helpers', to: 'service' },
     { from: 'index', to: 'service' },
+    { from: 'observer', to: 'package:src/client/helpers' },
     { from: 'package:src/client/helpers', to: 'config' },
   ]);
   const helpers = projectArchitecture(graph, 'src/client/helpers');
-  expect(ids(helpers.graph)).toEqual(['a', 'b', 'service', 'config']);
+  expect(ids(helpers.graph)).toEqual(['a', 'b', 'index', 'service', 'observer', 'config']);
   expect(helpers.graph.dependencies).toEqual([
     { from: 'a', to: 'b', kind: 'realization' },
+    { from: 'index', to: 'a' },
     { from: 'a', to: 'service', kind: 'generalization' },
+    { from: 'observer', to: 'a' },
     { from: 'b', to: 'config' },
   ]);
 });
@@ -92,7 +96,10 @@ test('hides isolated files and empty packages while preserving incoming-only end
   const overview = projectArchitecture(input);
   expect(ids(overview.graph)).toEqual(['package:src/callers', 'package:src/targets']);
   expect([...overview.packages.values()]).toEqual(['src/callers', 'src/targets']);
-  expect(ids(projectArchitecture(input, 'src/targets').graph)).toEqual(['target']);
+  const targets = projectArchitecture(input, 'src/targets');
+  expect(ids(targets.graph)).toEqual(['target', 'caller']);
+  expect([...targets.external]).toEqual(['caller']);
+  expect(targets.graph.dependencies).toEqual(input.dependencies);
   expect(projectArchitecture(input, 'src/unused/nested').directory).toBe('src');
   expect(input).toEqual(original);
 });
@@ -118,6 +125,76 @@ test('filters legacy flat graphs and restores files when a relationship is added
   expect(ids(projectArchitecture({ ...input, dependencies: [...input.dependencies, { from: 'isolated', to: 'a' }] }).graph))
     .toEqual(['a', 'b', 'isolated']);
   expect(projectArchitecture({ ...input, dependencies: [] }).graph.modules).toEqual([]);
+});
+
+test('preserves incoming and outgoing parallel file relationships without expanding external neighbors', () => {
+  const dependencies: ArchitectureGraph['dependencies'] = [
+    { from: 'caller', to: 'a', kind: 'realization', fromDeclaration: 'Caller', toDeclaration: 'A',
+      evidence: { line: 2, text: 'class Caller implements A {' } },
+    { from: 'caller', to: 'a', kind: 'association', fromDeclaration: 'Caller', toDeclaration: 'A', member: 'target',
+      evidence: { line: 3, text: 'target: A;' } },
+    { from: 'a', to: 'caller', kind: 'generalization', fromDeclaration: 'A', toDeclaration: 'Caller',
+      evidence: { line: 4, text: 'class A extends Caller {' } },
+    { from: 'b', to: 'caller' },
+    { from: 'caller', to: 'neighbor' },
+    { from: 'neighbor', to: 'a-caller' },
+    { from: 'a-caller', to: 'caller' },
+  ];
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('a', 'src/feature/a.ts'), file('b', 'src/feature/b.ts'),
+      file('caller', 'src/consumer.ts'), file('neighbor', 'src/neighbor.ts'), file('a-caller', 'src/indirect.ts')],
+    dependencies,
+  };
+  const original = structuredClone(input);
+  const scope = projectArchitecture(input, 'src/feature');
+  expect(ids(scope.graph)).toEqual(['a', 'b', 'caller']);
+  expect([...scope.external]).toEqual(['caller']);
+  expect(scope.graph.dependencies).toEqual(dependencies.slice(0, 4));
+  expect(input).toEqual(original);
+});
+
+test('deduplicates package boundary relationships in each direction while keeping leaf evidence', () => {
+  const dependencies: ArchitectureGraph['dependencies'] = [
+    { from: 'caller', to: 'a', kind: 'realization', fromDeclaration: 'Caller', toDeclaration: 'A',
+      evidence: { line: 2, text: 'class Caller implements A {' } },
+    { from: 'caller', to: 'b', kind: 'association', fromDeclaration: 'Caller', toDeclaration: 'B', member: 'target',
+      evidence: { line: 3, text: 'target: B;' } },
+    { from: 'a', to: 'caller', kind: 'generalization', fromDeclaration: 'A', toDeclaration: 'Caller',
+      evidence: { line: 4, text: 'class A extends Caller {' } },
+    { from: 'b', to: 'caller' },
+  ];
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('a', 'src/feature/nested/a.ts'), file('b', 'src/feature/nested/b.ts'),
+      file('caller', 'src/consumer.ts')],
+    dependencies,
+  };
+  const scope = projectArchitecture(input, 'src/feature');
+  expect(ids(scope.graph)).toEqual(['package:src/feature/nested', 'caller']);
+  expect([...scope.external]).toEqual(['caller']);
+  expect(scope.graph.dependencies).toEqual([
+    { from: 'caller', to: 'package:src/feature/nested' },
+    { from: 'package:src/feature/nested', to: 'caller' },
+  ]);
+  expect(projectArchitecture(input, 'src/feature/nested').graph.dependencies).toEqual(dependencies);
+});
+
+test('shows root boundary callers and targets outside sourceRoot without outside-to-outside edges', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [file('internal', 'src/feature/internal.ts'), file('caller', 'tools/caller.ts'),
+      file('target', 'config.ts'), file('neighbor', 'tools/neighbor.ts')],
+    dependencies: [{ from: 'caller', to: 'internal' }, { from: 'internal', to: 'target' },
+      { from: 'caller', to: 'target' }, { from: 'target', to: 'neighbor' }, { from: 'neighbor', to: 'caller' }],
+  };
+  const root = projectArchitecture(input);
+  expect(ids(root.graph)).toEqual(['package:src/feature', 'caller', 'target']);
+  expect([...root.external]).toEqual(['caller', 'target']);
+  expect(root.graph.dependencies).toEqual([
+    { from: 'caller', to: 'package:src/feature' }, { from: 'package:src/feature', to: 'target' },
+  ]);
+  expect(projectArchitecture(input, 'src/removed')).toEqual(root);
 });
 
 test('clears a previously visible package when its final relationship is removed', () => {

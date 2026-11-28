@@ -58,8 +58,12 @@ type Element = ReactElement<{
   d?: string;
   members?: readonly string[];
   href?: string;
+  value?: string;
+  disabled?: boolean;
+  'data-active'?: boolean;
   onClick?: (event?: { preventDefault(): void }) => void;
   onDoubleClick?: () => void;
+  'data-external-index'?: number;
   onChange?: (event: { currentTarget: { value: string } }) => void;
   'data-kind'?: string;
   'data-package'?: boolean;
@@ -104,7 +108,27 @@ function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn()) {
   return rendered;
 }
 
+function expectNoSelection(tree: ReactNode) {
+  expect(elements(tree).some(element => element.props['aria-label'] === labels.details)).toBe(false);
+  expect(elements(region(tree, labels.graph)).some(element => element.props['aria-pressed'] === true)).toBe(false);
+  expect(elements(region(tree, labels.graph)).some(element => element.props['data-active'] === true)).toBe(false);
+  expect(region(tree, labels.modules).props.value).toBe('');
+}
+
+test('renders a nonempty graph without a default selection and offers an enabled empty option', () => {
+  const tree = renderGraph(graph);
+  const cards = elements(region(tree, labels.graph)).filter(element => element.type === 'button');
+  expect(cards.map(card => card.props['aria-label'])).toEqual(['Orders', 'Payments']);
+  const chooser = region(tree, labels.modules);
+  const placeholder = elements(chooser).find(element => element.type === 'option' && element.props.value === '');
+  expect(placeholder).toBeDefined();
+  expect(placeholder?.props.disabled).not.toBe(true);
+  expect(strings(placeholder)).toEqual([labels.modules]);
+  expectNoSelection(tree);
+});
+
 test('opens detail links and double-clicked nodes through the session sidebar', () => {
+  hooks.selected = 'orders';
   const input: ArchitectureGraph = {
     ...graph,
     modules: [{ ...graph.modules[0]!, sourceDirectory: 'src', sourcePaths: ['src/订单 #1.ts', 'src/other.ts'] }, ...graph.modules.slice(1)],
@@ -155,11 +179,17 @@ test('opens nested packages, distinguishes external files, and returns through b
   const [orders, payments] = nodes(tree);
   expect(orders?.props['data-package']).toBe(true);
   expect(payments?.props['data-external']).toBe(true);
+  expectNoSelection(tree);
+  orders?.props.onClick?.();
+  tree = render();
   const enterOrders = elements(tree).find(element => element.type === 'button' && element.props.children === labels.enterPackage);
   expect(enterOrders).toBeDefined();
   enterOrders?.props.onClick?.();
   tree = render();
   expect(nodes(tree)[0]?.props).toMatchObject({ 'aria-label': 'Orders', 'data-package': false, 'data-external': false });
+  expectNoSelection(tree);
+  nodes(tree)[0]?.props.onClick?.();
+  tree = render();
   const details = strings(region(tree, labels.details));
   expect(details.slice(details.indexOf(labels.outgoing), details.indexOf(labels.incoming)))
     .toEqual([labels.outgoing, 'Payments · Dependency']);
@@ -172,7 +202,103 @@ test('opens nested packages, distinguishes external files, and returns through b
   expect(hooks.directory).toBe('src/client/orders');
   crumbs.find(element => element.type === 'button' && element.props.children === 'src')?.props.onClick?.();
   expect(hooks.directory).toBeUndefined();
-  expect(nodes(render()).map(node => node.props['aria-label'])).toEqual(['Client', 'Host']);
+  tree = render();
+  expect(nodes(tree).map(node => node.props['aria-label'])).toEqual(['Client', 'Host']);
+  expectNoSelection(tree);
+});
+
+const externalGraph: ArchitectureGraph = {
+  sourceRoot: 'src',
+  modules: [
+    { id: 'orders', name: 'Orders', responsibility: 'Creates orders', sourcePaths: ['src/feature/orders.ts'] },
+    { id: 'payments', name: 'Payments', responsibility: 'Authorizes payments', sourcePaths: ['src/feature/payments.ts'] },
+    { id: 'caller', name: 'Caller', responsibility: 'Calls orders', sourcePaths: ['src/caller.ts'] },
+    { id: 'dependency', name: 'Dependency', responsibility: 'Shared dependency', sourcePaths: ['src/dependency.ts'] },
+  ],
+  dependencies: [
+    { from: 'orders', to: 'dependency' },
+    { from: 'caller', to: 'orders', kind: 'association' },
+    { from: 'payments', to: 'dependency', kind: 'generalization' },
+    { from: 'orders', to: 'payments', kind: 'realization' },
+  ],
+};
+
+const diagramCard = (tree: ReactNode, id: string) => elements(region(tree, labels.graph))
+  .find(element => element.type === 'button' && element.props['aria-label']?.startsWith(`${id} ·`))!;
+const diagramEdge = (tree: ReactNode, kind: string) => elements(region(tree, labels.graph))
+  .find(element => element.type === 'path' && element.props.markerEnd && element.props['data-kind'] === kind)!;
+
+test('pairs each external card with all of its incoming and outgoing boundary edges', () => {
+  hooks.directory = 'src/feature';
+  hooks.selected = 'dependency';
+  const tree = renderGraph(externalGraph);
+  const dependencyIndex = diagramCard(tree, 'Dependency').props['data-external-index'];
+  const callerIndex = diagramCard(tree, 'Caller').props['data-external-index'];
+  expect(dependencyIndex).toBeDefined();
+  expect(callerIndex).toBeDefined();
+  expect(dependencyIndex).not.toBe(callerIndex);
+  expect(diagramEdge(tree, 'dependency').props['data-external-index']).toBe(dependencyIndex);
+  expect(diagramEdge(tree, 'generalization').props['data-external-index']).toBe(dependencyIndex);
+  expect(diagramEdge(tree, 'association').props['data-external-index']).toBe(callerIndex);
+  expect(diagramEdge(tree, 'realization').props['data-external-index']).toBeUndefined();
+  expect(region(tree, 'Orders').props['data-external-index']).toBeUndefined();
+  expect(strings(region(tree, labels.details))).toContain('Shared dependency');
+  hooks.selected = 'orders';
+  expect(strings(region(renderGraph(externalGraph), labels.details))).toContain('Caller · Association');
+});
+
+test('selection marks an external card and all its adjacent edges for clear display', () => {
+  hooks.directory = 'src/feature';
+  let tree = renderGraph(externalGraph);
+  expectNoSelection(tree);
+  region(tree, labels.modules).props.onChange?.({ currentTarget: { value: 'dependency' } });
+  tree = renderGraph(externalGraph);
+  expect(diagramCard(tree, 'Dependency').props['aria-pressed']).toBe(true);
+  expect(diagramCard(tree, 'Caller').props['aria-pressed']).toBe(false);
+  expect(diagramEdge(tree, 'dependency').props['data-active']).toBe(true);
+  expect(diagramEdge(tree, 'generalization').props['data-active']).toBe(true);
+  expect(diagramEdge(tree, 'association').props['data-active']).toBe(false);
+  const dependencyIndex = diagramCard(tree, 'Dependency').props['data-external-index'];
+  const css = strings(tree).join('\n');
+  expect(css).toContain(`.modulo-uml-board:has(> .modulo-uml-node[data-external-index='${dependencyIndex}']:is(:hover, :focus-visible)) > .modulo-uml-wires > path[data-external-index='${dependencyIndex}']`);
+  expect(strings(region(tree, labels.details))).toContain('Shared dependency');
+  diagramCard(tree, 'Caller').props.onClick?.();
+  tree = renderGraph(externalGraph);
+  expect(diagramCard(tree, 'Dependency').props['aria-pressed']).toBe(false);
+  expect(diagramCard(tree, 'Caller').props['aria-pressed']).toBe(true);
+  expect(diagramEdge(tree, 'association').props['data-active']).toBe(true);
+  expect(diagramEdge(tree, 'dependency').props['data-active']).toBe(false);
+  expect(strings(region(tree, labels.details))).toContain('Calls orders');
+});
+
+test('keeps card and wire exposure paired after a live snapshot reorders external files', () => {
+  hooks.directory = 'src/feature';
+  const before = renderGraph(externalGraph);
+  const updated = { ...externalGraph, dependencies: [externalGraph.dependencies[1]!,
+    ...externalGraph.dependencies.filter((_, index) => index !== 1)] };
+  const after = renderGraph(updated);
+  const callerIndex = diagramCard(after, 'Caller').props['data-external-index'];
+  expect(callerIndex).not.toBe(diagramCard(before, 'Caller').props['data-external-index']);
+  expect(diagramEdge(after, 'association').props['data-external-index']).toBe(callerIndex);
+  const dependencyIndex = diagramCard(after, 'Dependency').props['data-external-index'];
+  expect(diagramEdge(after, 'dependency').props['data-external-index']).toBe(dependencyIndex);
+  expect(diagramEdge(after, 'generalization').props['data-external-index']).toBe(dependencyIndex);
+  // Hover and keyboard focus keep targeting the matching card after its index changes.
+  const css = strings(after).join('\n');
+  expect(css).toContain(`.modulo-uml-board:has(> .modulo-uml-node[data-external-index='${callerIndex}']:is(:hover, :focus-visible)) > .modulo-uml-wires > path[data-external-index='${callerIndex}']`);
+});
+
+test('applies external exposure only within the package being viewed', () => {
+  hooks.directory = 'src/feature';
+  let tree = renderGraph(externalGraph);
+  expect(diagramCard(tree, 'Dependency').props['data-external-index']).toBeDefined();
+  const root = elements(region(tree, labels.scope)).find(element => element.type === 'button' && element.props.children === 'src');
+  root?.props.onClick?.();
+  tree = renderGraph(externalGraph);
+  expect(elements(region(tree, labels.graph)).some(element => element.props['data-external-index'] !== undefined)).toBe(false);
+  region(tree, 'Feature').props.onDoubleClick?.();
+  tree = renderGraph(externalGraph);
+  expect(diagramCard(tree, 'Dependency').props['data-external-index']).toBeDefined();
 });
 
 test.each(['src', 'src/client'])('clears a saved package when the graph falls back to its root %s', sourceRoot => {
@@ -196,11 +322,29 @@ test('hides isolated files from the graph, chooser and details while keeping con
   const diagram = region(rendered, labels.graph);
   expect(elements(diagram).filter(element => element.type === 'button').map(element => element.props['aria-label']))
     .toEqual(['Orders', 'Payments']);
-  expect(strings(region(rendered, labels.modules))).toEqual(['Orders', 'Payments']);
-  expect(strings(region(rendered, labels.details))).toContain('Creates orders');
+  expect(strings(region(rendered, labels.modules))).toEqual([labels.modules, 'Orders', 'Payments']);
+  expectNoSelection(rendered);
+  expect(hooks.selected).toBeUndefined();
+  const restored = renderGraph({ ...graph, dependencies: [...graph.dependencies, { from: 'logs', to: 'orders' }] });
+  expect(region(restored, 'Logs')).toBeDefined();
+  expectNoSelection(restored);
   expect(strings(rendered)).not.toContain('Records events');
   const edges = elements(diagram).filter(element => element.type === 'path' && element.props.markerEnd);
   expect(edges.map(edge => edge.props['data-kind'])).toEqual(['dependency', 'dependency']);
+});
+
+test('clears a removed selection without choosing another file or reviving it when restored', () => {
+  hooks.selected = 'orders';
+  expect(strings(region(renderGraph(graph), labels.details))).toContain('Creates orders');
+  const removed: ArchitectureGraph = {
+    modules: graph.modules.slice(1), dependencies: [{ from: 'payments', to: 'logs' }],
+  };
+  const tree = renderGraph(removed);
+  expectNoSelection(tree);
+  expect(hooks.selected).toBeUndefined();
+  const restored = renderGraph(graph);
+  expect(region(restored, 'Orders')).toBeDefined();
+  expectNoSelection(restored);
 });
 
 test('shows an empty display and clears the saved directory when all files become isolated', () => {
@@ -214,6 +358,7 @@ test('shows an empty display and clears the saved directory when all files becom
 });
 
 test('identifies UML realization and exposes members and relationship kinds in details', () => {
+  hooks.selected = 'orders';
   const input: ArchitectureGraph = {
     modules: [
       { ...graph.modules[0]!, name: 'host/order-store', uml: {
@@ -238,7 +383,7 @@ test('identifies UML realization and exposes members and relationship kinds in d
     'Depends on', 'Used by', 'Payments · Realization',
   ]));
   expect(details.join(' ')).not.toMatch(/number|Promise<Order>|Map<string|commit/);
-  expect(strings(region(rendered, labels.modules))).toEqual(['HostOrderStore', 'Payments']);
+  expect(strings(region(rendered, labels.modules))).toEqual([labels.modules, 'HostOrderStore', 'Payments']);
   const card = region(rendered, 'HostOrderStore');
   expect(card.props['aria-pressed']).toBe(true);
   expect(elements(card).map(element => element.props.members).filter(Boolean)).toEqual([['- currentCount'], operations]);
@@ -246,6 +391,7 @@ test('identifies UML realization and exposes members and relationship kinds in d
 });
 
 test('keeps one card per connected file and shows a bounded preview of member groups', () => {
+  hooks.selected = 'orders';
   const input: ArchitectureGraph = {
     modules: [{
       ...graph.modules[0]!,
@@ -273,6 +419,7 @@ test('keeps one card per connected file and shows a bounded preview of member gr
 });
 
 test('shows parallel UML relationships by related module name and kind in either direction', () => {
+  hooks.selected = 'orders';
   const input: ArchitectureGraph = {
     modules: graph.modules.slice(0, 2),
     dependencies: [
@@ -306,6 +453,7 @@ test('shows parallel UML relationships by related module name and kind in either
 });
 
 test('keeps parameter names for saved signatures with expression defaults or non-identifier method names', () => {
+  hooks.selected = 'orders';
   const input: ArchitectureGraph = {
     modules: [{
       ...graph.modules[0]!,
@@ -339,6 +487,7 @@ test('selecting a module in the chooser or graph shows the same paths and depend
     chooser.props.onChange?.({ currentTarget: { value } });
   };
 
+  expectNoSelection(render());
   chooseModule('payments');
   expect(details()).toContain('Authorizes payments');
   selectNode('Orders');
@@ -349,5 +498,10 @@ test('selecting a module in the chooser or graph shows the same paths and depend
   chooseModule('logs');
   expect(details()).toContain('Records events');
   chooseModule('orders');
+  expect(details()).toEqual(fromGraph);
+  chooseModule('');
+  expect(hooks.selected).toBeUndefined();
+  expectNoSelection(render());
+  selectNode('Orders');
   expect(details()).toEqual(fromGraph);
 });

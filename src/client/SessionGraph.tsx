@@ -142,6 +142,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   }, [savedGraph, requestedDirectory]);
   const { scope, layout } = useArchitectureLayout(projected);
   const { graph } = scope;
+  const externalIndices = new Map([...scope.external].map((moduleId, index) => [moduleId, index]));
+  // Native hover/focus also tracks retained cards across live graph updates.
+  // Integer keys keep user-authored IDs out of CSS selectors; each board is isolated.
+  const externalRevealStyles = [...externalIndices.values()].map(index =>
+    `.modulo-uml-board:has(> .modulo-uml-node[data-external-index='${index}']:is(:hover, :focus-visible)) > .modulo-uml-wires > path[data-external-index='${index}'] { opacity: 1; }`,
+  ).join('\n');
   const ready = layout && layout !== 'failed' ? layout : undefined;
 
   useEffect(() => {
@@ -149,7 +155,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       onDirectoryChange(undefined);
     }
   }, [onDirectoryChange, requestedDirectory, projected.directory, savedGraph.sourceRoot]);
-  const selected = graph.modules.find(module => module.id === selectedId) ?? graph.modules[0];
+  const selected = graph.modules.find(module => module.id === selectedId);
+  useEffect(() => {
+    if (selectedId !== undefined && !selected) updateInteraction({ selectedId: undefined, failedSource: undefined });
+  }, [selectedId, selected]);
   const fittedZoom = ready && viewportSize.width
     ? Math.min(1, viewportSize.width / ready.width, viewportSize.height / ready.height) : 1;
   const scale = zoom === 'fit' ? fittedZoom : zoom ?? Math.max(0.72, fittedZoom);
@@ -170,7 +179,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       observer.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [Boolean(selected)]);
+  }, [graph.modules.length > 0]);
 
   useEffect(() => {
     const element = viewport.current;
@@ -182,12 +191,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     element.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) });
   }, [ready, selected, scope.directory, scale, viewportSize.width]);
 
-  if (!selected) return <p>{labels.noModules}</p>;
+  if (!graph.modules.length) return <p>{labels.noModules}</p>;
 
   const breadcrumbs = savedGraph.sourceRoot !== undefined && scope.directory !== undefined
     ? scopeBreadcrumb(savedGraph.sourceRoot, scope.directory) : [];
-  const selectedPackage = scope.packages.get(selected.id);
-  const selectedOutside = scope.external.has(selected.id);
+  const selectedPackage = selected && scope.packages.get(selected.id);
+  const selectedOutside = selected && scope.external.has(selected.id);
   const nameCounts = new Map<string, number>();
   for (const { name } of graph.modules) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   const names = new Map(graph.modules.map(module => {
@@ -198,7 +207,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const moduleNames = new Map(graph.modules.map(module => [module.id, module.name]));
   const kinds = new Set(graph.dependencies.map(edge => edge.kind ?? 'dependency'));
   const relations = relationshipOrder.filter(kind => kinds.has(kind));
-  const related = (edge: Edge) => edge.from === selected.id || edge.to === selected.id;
+  const related = (edge: Edge) => selected !== undefined && (edge.from === selected.id || edge.to === selected.id);
   const marker = (kind: Relationship, active: boolean) => `${id}-${kind}-${active}`;
   const routes = ready?.edges ?? [];
   // Paint highlighted relationships last so they stay legible at crossings.
@@ -230,12 +239,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       onAuxClick={event => event.preventDefault()}
       onClick={event => {
         event.preventDefault();
-        showSource(selected.id, path);
+        if (selected) showSource(selected.id, path);
       }}>{location}</a>;
   };
 
   const renderRelationships = (endpoint: 'from' | 'to', heading: string) => {
-    const entries = relationships.filter(({ edge }) => edge[endpoint] === selected.id);
+    const entries = relationships.filter(({ edge }) => edge[endpoint] === selected?.id);
     return <div>
       <dt>{heading}</dt>
       <dd>{entries.length ? <ul className="modulo-uml-relationship-list">
@@ -248,12 +257,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     </div>;
   };
 
-  const selectedGroups = memberGroups(selected);
+  const selectedGroups = selected ? memberGroups(selected) : [];
   const relationshipDetails = <>
     {renderRelationships('from', labels.outgoing)}
     {renderRelationships('to', labels.incoming)}
   </>;
-  const fields = [
+  const fields = selected ? [
     ...(selected.sourceDirectory === undefined ? [] : [{ label: labels.sourceDirectory,
       entries: [selected.sourceDirectory], code: true }]),
     ...(selectedPackage === undefined ? [{ label: labels.sourcePaths, entries: selected.sourcePaths, render: renderSourcePath }] : []),
@@ -261,10 +270,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       { label: labels.attributes, entries: selected.uml.attributes, code: true },
       { label: labels.operations, entries: selected.uml.operations, code: true },
     ] : []),
-  ];
+  ] : [];
 
   return <div className="modulo-session-graph">
-    <style>{styles}</style>
+    <style>{`${styles}\n${externalRevealStyles}`}</style>
     <div className="modulo-uml-frame">
       <div className="modulo-uml-tools">
         {breadcrumbs.length > 0 && <nav className="modulo-scope" aria-label={labels.scope}>
@@ -275,13 +284,14 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               : <button type="button" onClick={() => enterDirectory(path)}>{label}</button>}</li>;
           })}</ol>
         </nav>}
-        <select value={selected.id} aria-label={labels.modules} aria-controls={detailId}
+        <select value={selected?.id ?? ''} aria-label={labels.modules} aria-controls={selected ? detailId : undefined}
           onChange={event => {
             const moduleId = event.currentTarget.value;
-            select(moduleId);
+            select(moduleId || undefined);
             const node = ready?.nodes.find(item => item.module.id === moduleId);
             if (node) viewport.current?.scrollTo({ left: node.x * scale - 24, top: node.y * scale - 24 });
           }}>
+          <option value="">{labels.modules}</option>
           {graph.modules.map(module => <option key={module.id} value={module.id}>{names.get(module.id)}</option>)}
         </select>
         {selectedPackage && <button type="button" className="modulo-enter-package"
@@ -306,7 +316,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               {orderedEdges.map(edge => {
                 const kind = edge.kind ?? 'dependency';
                 const active = related(edge);
+                const outside = scope.external.has(edge.from) ? edge.from : scope.external.has(edge.to) ? edge.to : undefined;
                 return <path key={edge.id} d={edge.path} data-kind={kind} data-active={active}
+                  data-external-index={outside === undefined ? undefined : externalIndices.get(outside)}
                   markerEnd={`url(#${marker(kind, active)})`} />;
               })}
             </svg>
@@ -321,9 +333,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               const remainingGroups = groups.length - groupPreviewLimit;
               return <button key={module.id} type="button"
                 className="modulo-uml-node" data-package={packagePath !== undefined} data-external={outside}
+                data-external-index={externalIndices.get(module.id)}
                 title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
-                aria-description={packagePath ? labels.package : undefined} aria-controls={detailId}
-                aria-pressed={selected.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
+                aria-description={packagePath ? labels.package : undefined} aria-controls={selected ? detailId : undefined}
+                aria-pressed={selected?.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
                 onClick={() => select(module.id)}
                 onDoubleClick={packagePath ? () => enterDirectory(packagePath) :
                   primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
@@ -377,7 +390,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
         </li>)}
       </ul>}
     </div>
-    <section id={detailId} className="modulo-uml-details" aria-label={labels.details} aria-live="polite">
+    {selected && <section id={detailId} className="modulo-uml-details" aria-label={labels.details} aria-live="polite">
       <div className="modulo-uml-details-intro">
         <h3>{selected.name}</h3>
         {selected.responsibility && <p>{selected.responsibility}</p>}
@@ -405,6 +418,6 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       </section>)}
       {selectedGroups.length > 0 && <dl>{relationshipDetails}</dl>}
       {failedSource?.moduleId === selected.id && <p role="alert">{labels.openSourceFailed} <code>{failedSource.path}</code></p>}
-    </section>
+    </section>}
   </div>;
 }
