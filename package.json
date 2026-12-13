@@ -2,7 +2,21 @@
   "name": "@local/modulo",
   "version": "0.7.10",
   "private": true,
-  "description": "Browse shared project architecture in DSH Web conversations.",
+  "description": "Draw project architecture in DeepSeek Harness chats and explore dependencies down to the source file.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Nicelife1450/dsh-modulo.git"
+  },
+  "homepage": "https://github.com/Nicelife1450/dsh-modulo#readme",
+  "bugs": "https://github.com/Nicelife1450/dsh-modulo/issues",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "architecture",
+    "dependency-graph",
+    "uml"
+  ],
   "type": "module",
   "engines": {
     "node": ">=24 <25",
@@ -23,7 +37,9 @@
     "cordis.patch.yml",
     "locale/en.json",
     "skills/modulo-architecture/SKILL.md",
-    "icon.svg"
+    "icon.svg",
+    "README.zh.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "dsh": {
     "bundle": {
