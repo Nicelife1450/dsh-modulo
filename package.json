@@ -1,6 +1,6 @@
 {
-  "name": "@local/modulo",
-  "version": "0.8.0",
+  "name": "@hexperus/dsh-modulo",
+  "version": "0.8.1",
   "private": true,
   "description": "Draw project architecture in DeepSeek Harness chats and explore dependencies down to the source file.",
   "license": "MIT",
@@ -39,6 +39,9 @@
     "skills/modulo-architecture/SKILL.md",
     "icon.svg",
     "docs/modulo-architecture.jpg",
+    "examples/python/demo.py",
+    "examples/python/reporting/*.py",
+    "examples/python/.agents/modulo/architecture.json",
     "README.zh.md",
     "THIRD_PARTY_NOTICES.md"
   ],

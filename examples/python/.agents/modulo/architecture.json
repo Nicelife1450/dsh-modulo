@@ -1,0 +1,148 @@
+{
+  "revision": 1,
+  "graph": {
+    "sourceRoot": "reporting",
+    "modules": [
+      {
+        "id": "document",
+        "name": "Document",
+        "responsibility": "Formats a heading for a plain-text document.",
+        "sourcePaths": [
+          "reporting/document.py"
+        ],
+        "declarations": [
+          {
+            "name": "Document",
+            "kind": "class",
+            "attributes": [],
+            "operations": [
+              "+ heading(title)"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "order",
+        "name": "Order",
+        "responsibility": "Stores the order number and total in USD.",
+        "sourcePaths": [
+          "reporting/order.py"
+        ],
+        "declarations": [
+          {
+            "name": "Order",
+            "kind": "class",
+            "attributes": [
+              "+ number",
+              "+ total"
+            ],
+            "operations": []
+          }
+        ]
+      },
+      {
+        "id": "exporter",
+        "name": "Exporter",
+        "responsibility": "Defines the protocol for exporting an item as text.",
+        "sourcePaths": [
+          "reporting/exporter.py"
+        ],
+        "declarations": [
+          {
+            "name": "Exporter",
+            "kind": "interface",
+            "attributes": [],
+            "operations": [
+              "+ export(item)"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "receipt",
+        "name": "Receipt",
+        "responsibility": "Keeps an order and renders a printable receipt.",
+        "sourcePaths": [
+          "reporting/receipt.py"
+        ],
+        "declarations": [
+          {
+            "name": "Receipt",
+            "kind": "class",
+            "attributes": [
+              "+ order"
+            ],
+            "operations": [
+              "+ render()"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "csv-exporter",
+        "name": "CsvExporter",
+        "responsibility": "Converts the supplied order to a CSV row with a header.",
+        "sourcePaths": [
+          "reporting/csv_exporter.py"
+        ],
+        "declarations": [
+          {
+            "name": "CsvExporter",
+            "kind": "class",
+            "attributes": [],
+            "operations": [
+              "+ export(item)"
+            ]
+          }
+        ]
+      }
+    ],
+    "dependencies": [
+      {
+        "from": "receipt",
+        "to": "document",
+        "kind": "generalization",
+        "fromDeclaration": "Receipt",
+        "toDeclaration": "Document",
+        "evidence": {
+          "line": 8,
+          "text": "class Receipt(Document):"
+        }
+      },
+      {
+        "from": "receipt",
+        "to": "order",
+        "kind": "association",
+        "fromDeclaration": "Receipt",
+        "toDeclaration": "Order",
+        "member": "order",
+        "evidence": {
+          "line": 9,
+          "text": "order: Order"
+        }
+      },
+      {
+        "from": "csv-exporter",
+        "to": "order",
+        "kind": "dependency",
+        "fromDeclaration": "CsvExporter",
+        "toDeclaration": "Order",
+        "evidence": {
+          "line": 9,
+          "text": "def export(self, item: Order) -> str:"
+        }
+      },
+      {
+        "from": "csv-exporter",
+        "to": "exporter",
+        "kind": "realization",
+        "fromDeclaration": "CsvExporter",
+        "toDeclaration": "Exporter",
+        "evidence": {
+          "line": 8,
+          "text": "class CsvExporter(Exporter[Order]):"
+        }
+      }
+    ]
+  }
+}

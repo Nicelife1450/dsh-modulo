@@ -73,6 +73,7 @@ test('registers a read-only conversation tab and restores the last directory for
     await client;
     expect(registerLocale).toHaveBeenCalledExactlyOnceWith('modulo', 'en', expect.objectContaining({
       title: 'Project architecture', fileMembers: 'Module scope', dependency: 'Dependency', retry: 'Retry',
+      hideExternal: 'Hide external dependencies', showExternal: 'Show external dependencies',
     }));
     expect(register).toHaveBeenCalledTimes(1);
     const [entry, component] = register.mock.calls[0]!;

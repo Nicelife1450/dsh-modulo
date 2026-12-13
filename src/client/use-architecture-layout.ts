@@ -7,6 +7,7 @@ type LayoutScope = {
   graph: ArchitectureGraph;
   packages: ReadonlyMap<string, string>;
   external: ReadonlySet<string>;
+  hideExternal: boolean;
   directory: string | undefined;
 };
 
@@ -20,6 +21,7 @@ export function useArchitectureLayout(scope: LayoutScope) {
     );
     return () => { current = false; };
   }, [scope]);
-  if (state && state.scope.directory === scope.directory) return state;
+  // Keep the last layout during live updates, but never across a visibility change.
+  if (state && state.scope.directory === scope.directory && state.scope.hideExternal === scope.hideExternal) return state;
   return { scope, layout: undefined };
 }

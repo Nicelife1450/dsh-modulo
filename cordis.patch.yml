@@ -1,4 +1,4 @@
 - insert:
     - id: modulo
-      name: './dist/host.js'
+      name: '@hexperus/dsh-modulo'
       config: {}

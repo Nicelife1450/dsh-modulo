@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
@@ -13,9 +13,25 @@ import Tools from '@deepseek-ai/dsh-tools';
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { expect, test } from 'vitest';
+import { MODULO_ARCHITECTURE_CLIENT, TYPERT } from '../../src/contracts/architecture-protocol.ts';
 import * as host from '../../src/host/index.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
 import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
+
+test('the component, host and client use the package name so DSH can resolve component metadata', async () => {
+  const manifest = new URL('../../package.json', import.meta.url);
+  const { name, dsh } = JSON.parse(await readFile(manifest, 'utf8'));
+  const patch = await readFile(new URL(dsh.bundle.patch, manifest), 'utf8');
+  const component = patch.match(/^\s*name:\s*['"]([^'"]+)['"]/m)?.[1];
+  expect(component).toBe(name);
+  const locale = JSON.parse(await readFile(new URL(import.meta.resolve(`${component}/locale/en.json`)), 'utf8'));
+  expect(locale.meta.title).toBe('modulo');
+  expect(TYPERT.package).toBe(name);
+  expect(MODULO_ARCHITECTURE_CLIENT.package).toBe(name);
+  for (const endpoint of TYPERT.invocations) {
+    expect(endpoint.id).toBe(`${name}#modulo/${endpoint.method}`);
+  }
+});
 
 test('registers the skill, tools, and Remote endpoints and reads the project graph after reloading', async () => {
   const root = await mkdtemp(join(tmpdir(), 'modulo-bundle-'));

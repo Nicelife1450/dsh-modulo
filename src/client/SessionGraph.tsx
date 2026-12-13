@@ -11,10 +11,10 @@ type Relationship = typeof umlRelationshipKinds[number];
 type Edge = ArchitectureGraph['dependencies'][number];
 type MemberGroup = ReturnType<typeof memberGroups>[number];
 
-type Label = 'graph' | 'modules' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
-  'none' | 'noModules' | 'attributes' | 'operations' |
+type Label = 'graph' | 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'openSourceHint' | 'outgoing' | 'incoming' |
+  'none' | 'noModules' | 'attributes' | 'operations' | 'hideExternal' | 'showExternal' |
   'fileMembers' | 'class' | 'interface' | 'moreGroups' | 'associationDirection' |
-  'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'enterPackage' | 'externalFile' | 'package' | 'workspace' | 'layoutPending' | 'layoutFailed' | Relationship;
+  'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'externalFile' | 'package' | 'workspace' | 'layoutPending' | 'layoutFailed' | Relationship;
 
 export type SessionGraphLabels = Readonly<Record<Label, string>>;
 
@@ -51,6 +51,8 @@ const iconPaths = {
   file: 'M5 3h9l5 5v13H5z M14 3v6h5 M10 12l-2 2.5 2 2.5m4-5 2 2.5-2 2.5',
   enter: 'm9 6 6 6-6 6',
   fit: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  eyeOff: 'M3 3l18 18 M9.5 5.3A11 11 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-3.1 4 M6 6.8A18 18 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1 M10 10a3 3 0 0 0 4 4',
 };
 
 function Icon({ name }: { name: keyof typeof iconPaths }) {
@@ -128,19 +130,21 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   type Interaction = {
     zoom?: number | 'fit';
+    hideExternal?: boolean;
     selectedId?: string;
     failedSource?: { moduleId: string; path: string };
   };
-  const [{ zoom, selectedId, failedSource }, updateInteraction] = useReducer(
+  const [{ zoom, selectedId, failedSource, hideExternal = false }, updateInteraction] = useReducer(
     (state: Interaction, patch: Partial<Interaction>): Interaction => ({ ...state, ...patch }), {},
   );
   const setZoom = (zoom: Interaction['zoom']) => updateInteraction({ zoom });
   const select = (selectedId: string | undefined) => updateInteraction({ selectedId });
   const setFailedSource = (failedSource: Interaction['failedSource']) => updateInteraction({ failedSource });
   const projected = useMemo(() => {
-    const scope = projectArchitecture(savedGraph, requestedDirectory);
+    const scope = projectArchitecture(savedGraph, requestedDirectory, { hideExternal });
     return {
       ...scope,
+      hideExternal,
       graph: {
         ...scope.graph,
         modules: scope.graph.modules.map(module => ({
@@ -154,7 +158,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
         })),
       },
     };
-  }, [savedGraph, requestedDirectory]);
+  }, [savedGraph, requestedDirectory, hideExternal]);
   const { scope, layout } = useArchitectureLayout(projected);
   const { graph } = scope;
   const externalIndices = new Map([...scope.external].map((moduleId, index) => [moduleId, index]));
@@ -295,18 +299,14 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               : <button type="button" onClick={() => enterDirectory(path)}>{label}</button>}</li>;
           })}</ol>
         </nav>}
-        <select value={selected?.id ?? ''} aria-label={labels.modules} aria-controls={selected ? detailId : undefined}
-          onChange={event => {
-            const moduleId = event.currentTarget.value;
-            select(moduleId || undefined);
-            const node = ready?.nodes.find(item => item.module.id === moduleId);
-            if (node) viewport.current?.scrollTo({ left: node.x * scale - 24, top: node.y * scale - 24 });
+        {projected.hasExternal && <button type="button" className="modulo-toggle-external" data-hidden={hideExternal}
+          aria-label={hideExternal ? labels.showExternal : labels.hideExternal} onClick={() => {
+            updateInteraction({ hideExternal: !hideExternal });
+            viewedScope.current = undefined;
+            viewport.current?.scrollTo({ left: 0, top: 0 });
           }}>
-          <option value="">{labels.modules}</option>
-          {graph.modules.map(module => <option key={module.id} value={module.id}>{names.get(module.id)}</option>)}
-        </select>
-        {selectedPackage && <button type="button" className="modulo-enter-package"
-          onClick={() => enterDirectory(selectedPackage)}>{labels.enterPackage}</button>}
+          <Icon name={hideExternal ? 'eye' : 'eyeOff'} />
+        </button>}
         <div className="modulo-uml-zoom">
           <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= 0.45}
             onClick={() => setZoom(Math.max(0.45, scale - 0.15))}>−</button>
@@ -351,9 +351,18 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                 title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
                 aria-description={packagePath ? labels.package : undefined} aria-controls={selected ? detailId : undefined}
                 aria-pressed={selected?.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
-                onClick={() => select(module.id)}
+                onClick={() => select(selected?.id === module.id ? undefined : module.id)}
+                aria-keyshortcuts={packagePath ? 'Enter' : undefined}
+                onKeyDown={packagePath ? event => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  enterDirectory(packagePath);
+                } : undefined}
                 onDoubleClick={packagePath ? () => enterDirectory(packagePath) :
-                  primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
+                  primaryPath ? () => {
+                    select(module.id);
+                    showSource(module.id, primaryPath);
+                  } : undefined}>
                 {packagePath ? <span className="modulo-uml-package" style={{ paddingTop: packageTabHeight }}>
                   <span className="modulo-uml-package-tab" style={{ width: packageTabWidth, height: packageTabHeight + 1 }} aria-hidden="true" />
                   <span className="modulo-uml-package-body">

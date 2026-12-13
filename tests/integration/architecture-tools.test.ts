@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import AgentRegistry from '@deepseek-ai/dsh-agent';
@@ -13,6 +13,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools';
 import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { expect, test } from 'vitest';
+import { projectArchitectureSchema, umlRelationshipKinds } from '../../src/contracts/architecture-model.ts';
 import { ProjectService } from '../../src/host/project-service.ts';
 import { registerArchitectureTools } from '../../src/host/architecture-tools.ts';
 import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
@@ -81,6 +82,23 @@ async function call(ctx: Context, agent: Agent | undefined, name: string, args: 
   });
   return batch.results[0]!.result;
 }
+
+test('the Python demo documents every relationship kind with verifiable source evidence', async () => {
+  const demo = new URL('../../examples/python/', import.meta.url);
+  const saved = JSON.parse(await readFile(new URL(graphPath, demo), 'utf8'));
+  const { graph: example } = projectArchitectureSchema.parse(saved);
+  expect(example.dependencies.map(edge => edge.kind).sort()).toEqual([...umlRelationshipKinds].sort());
+  expect(example.dependencies.every(edge => edge.evidence)).toBe(true);
+
+  await withHost(async ctx => {
+    const project = ctx.sandboxPolicy.workspaceRoot;
+    await cp(new URL('reporting/', demo), join(project, 'reporting'), { recursive: true });
+    const agent = await createTestAgent(ctx, project);
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph: example })).resolves.toMatchObject({
+      isError: false, value: { moduleCount: 5, dependencyCount: 4 },
+    });
+  });
+});
 
 test('native tools share a graph across sessions in the same project and isolate different project directories', async () => {
   await withHost(async ctx => {

@@ -13,15 +13,16 @@ function relativeTo(path: string, directory: string): string | undefined {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
 }
 
-export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory?: string) {
+export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory?: string, { hideExternal = false } = {}) {
   // Filter against the full file graph before package aggregation: an internally
   // connected package can have no overview edges and must still remain visible.
   const connected = new Set(graph.dependencies.flatMap(({ from, to }) => [from, to]));
   graph = { ...graph, modules: graph.modules.filter(module => connected.has(module.id)) };
   const packages = new Map<string, string>();
   const external = new Set<string>();
+  let hasExternal = false;
   const root = graph.sourceRoot;
-  if (root === undefined) return { graph, directory: undefined, packages, external };
+  if (root === undefined) return { graph, directory: undefined, packages, external, hasExternal };
 
   const requested = requestedDirectory !== undefined && relativeTo(requestedDirectory, root) !== undefined &&
     graph.modules.some(module => relativeTo(module.sourcePaths[0]!, requestedDirectory) !== undefined);
@@ -54,6 +55,9 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
   function exposeExternal(id: string): string | undefined {
     const file = files.get(id);
     if (file === undefined) return undefined;
+    // Keep the toggle available even when every boundary edge is filtered out.
+    hasExternal = true;
+    if (hideExternal) return undefined;
     visible.set(id, file);
     external.add(id);
     return id;
@@ -78,7 +82,7 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
     }
   }
 
-  return { graph: { modules: [...visible.values()], dependencies }, directory, packages, external };
+  return { graph: { modules: [...visible.values()], dependencies }, directory, packages, external, hasExternal };
 }
 
 export function scopeBreadcrumb(root: string, directory: string): string[] {

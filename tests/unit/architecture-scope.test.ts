@@ -31,6 +31,25 @@ test('projects root children and directly connected outside-root files with aggr
   ]);
 });
 
+test('filters cross-package edges before layout without hiding internal packages or files', () => {
+  const hidden = { hideExternal: true };
+  const root = projectArchitecture(graph, undefined, hidden);
+  expect(root.hasExternal).toBe(true);
+  expect(root.external.size).toBe(0);
+  expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts']);
+  expect(root.graph.dependencies).toEqual(projectArchitecture(graph).graph.dependencies.filter(edge => edge.to !== 'config'));
+  const client = projectArchitecture(graph, 'src/client', hidden);
+  expect(ids(client.graph)).toEqual(['package:src/client/helpers', 'index']);
+  expect(client.graph.dependencies).toEqual([{ from: 'index', to: 'package:src/client/helpers' }]);
+  const helpers = projectArchitecture(graph, 'src/client/helpers', hidden);
+  expect(helpers.graph.dependencies).toEqual([{ from: 'a', to: 'b', kind: 'realization' }]);
+  const contracts = projectArchitecture(graph, 'src/contracts', hidden);
+  expect(contracts.directory).toBe('src/contracts');
+  expect(ids(contracts.graph)).toEqual(['domain']);
+  expect(contracts.graph.dependencies).toEqual([]);
+  expect(contracts.hasExternal).toBe(true);
+});
+
 test('projects nested scopes with directly used external files and external callers', () => {
   const client = projectArchitecture(graph, 'src/client');
   expect(ids(client.graph)).toEqual(['package:src/client/helpers', 'index', 'service', 'observer', 'config']);

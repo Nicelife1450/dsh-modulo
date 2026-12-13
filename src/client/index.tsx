@@ -25,7 +25,6 @@ const en = {
   retry: 'Retry',
   empty: 'Send /modulo-architecture in this chat to draw the diagram.',
   graph: 'Architecture diagram',
-  modules: 'Select a module',
   attributes: 'Attributes',
   operations: 'Operations',
   dependency: 'Dependency',
@@ -48,7 +47,8 @@ const en = {
   openSourceHint: 'Double-click to open',
   sourceDirectory: 'Source directory',
   scope: 'Architecture location',
-  enterPackage: 'Open package',
+  hideExternal: 'Hide external dependencies',
+  showExternal: 'Show external dependencies',
   package: 'Package',
   externalFile: 'Outside this package',
   workspace: 'Workspace',
@@ -136,8 +136,9 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
     {view && !graph?.modules.length && <p>{t('empty')}</p>}
     {graph && graph.modules.length > 0 && <SessionGraph graph={graph} sourceNavigation={sourceNavigation}
       requestedDirectory={directory} onDirectoryChange={changeDirectory} labels={{
-      graph: t('graph'), modules: t('modules'), details: t('details'), sourcePaths: t('sourcePaths'),
-      scope: t('scope'), enterPackage: t('enterPackage'), package: t('package'), externalFile: t('externalFile'), workspace: t('workspace'),
+      graph: t('graph'), details: t('details'), sourcePaths: t('sourcePaths'),
+      scope: t('scope'), package: t('package'), externalFile: t('externalFile'), workspace: t('workspace'),
+      hideExternal: t('hideExternal'), showExternal: t('showExternal'),
       layoutPending: t('layoutPending'), layoutFailed: t('layoutFailed'),
       openSourceFailed: t('openSourceFailed'), openSourceHint: t('openSourceHint'), sourceDirectory: t('sourceDirectory'),
       outgoing: t('outgoing'), incoming: t('incoming'), none: t('none'), noModules: t('noModules'),

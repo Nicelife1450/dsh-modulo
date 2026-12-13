@@ -1,19 +1,23 @@
 ---
-description: "Draw a project architecture diagram in DeepSeek Harness, trace dependencies and open source files from the same conversation."
+description: "Explore your project in DeepSeek Harness with an interactive architecture diagram. See which files depend on each other and open the source from the diagram."
 kind: "package-bundle"
 ---
 
-# @local/modulo
+# @hexperus/dsh-modulo
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Ask your DeepSeek Harness (DSH) agent to draw the project, then follow a dependency from a directory to the source file that uses it. Conversations in the same working directory share the last saved diagram. Install this community bundle in the Desktop or Web profile you use, and remove it through the same plugin manager. Browsing uses the saved graph. Run `/modulo-architecture` again after changing the code.
+**Modulo** is a DeepSeek Harness (DSH) plugin that maps your project’s dependencies in an interactive architecture diagram. Expand a directory and select a file to see which files it depends on and which files depend on it.
 
-![Modulo's src directory with Host selected. Host depends on Contracts and Persistence. Client also depends on Contracts.](docs/modulo-architecture.jpg)
+**Which files should you check before renaming `Order.total`?** In the example below, the two blue arrows show that [`Receipt`](examples/python/reporting/receipt.py#L13) and [`CsvExporter`](examples/python/reporting/csv_exporter.py#L13) both depend on `Order`. Double-click either file in Modulo to see where it reads `total`.
 
-*Modulo showing its own architecture. Select `Host` to highlight its dependencies, then choose **Open package** to explore the files inside.*
+**How do I get started?** [Install and enable Modulo](#use-this-package), then send `/modulo-architecture` in your project chat. Once the agent saves the diagram, open the **modulo** tab beside the chat.
+
+![Python example in Modulo. Receipt inherits Document and holds an Order. CsvExporter implements Exporter and takes an Order as input.](docs/modulo-architecture.jpg)
+
+*In the [Python demo](#python-demo), the solid blue arrow shows that `Receipt` stores the order. The dashed blue arrow shows that `CsvExporter` only uses it during export.*
 
 ## Table of Contents
 
@@ -33,15 +37,15 @@ Use a project conversation with a configured model, source access and permission
 
 | DSH | modulo | Compatibility |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.0` | Tested with React 19 and Node.js 24.22.3 |
-| Later `0.3.x` releases and prereleases | `0.8.0` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
+| `0.3.0-rc.1` | `0.8.1` | Tested with React 19 and Node.js 24.22.3 |
+| Later `0.3.x` releases and prereleases | `0.8.1` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
 | `0.2.2-rc.5` | `0.7.10` | Use the previous build |
 
-Upgrading to 0.8.0 keeps the existing graph file and the same chat command. You can open a previously saved diagram without regenerating it.
+**Upgrading from `@local/modulo`** — Remove the old package from the same profile before installing `@hexperus/dsh-modulo`. Both register the `modulo` plugin. Your saved diagrams and the `/modulo-architecture` command stay the same.
 
 ### Install into a profile
 
-If you already have a trusted `local-modulo-0.8.0.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
+If you already have a trusted `hexperus-dsh-modulo-0.8.1.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
 
 ```sh
 npm ci
@@ -49,21 +53,21 @@ npm run build
 npm pack
 ```
 
-The last command creates `local-modulo-0.8.0.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@local/modulo` to npm.
+The last command creates `hexperus-dsh-modulo-0.8.1.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@hexperus/dsh-modulo` to npm.
 
 **Desktop.** Open **Plugins → Add plugin**, paste the absolute path to the tarball, install it and enable **modulo**. To update a local build, uninstall the old copy from its plugin page, then install and enable the new tarball. Keep the previous tarball for rollback.
 
 **Web CLI.** If you run the `web` profile with the DSH CLI, run these commands from the directory containing the tarball.
 
 ```sh
-dsh plugin --profile web add ./local-modulo-0.8.0.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.1.tgz
 dsh --profile web --dump-config
 ```
 
-Look for `# == @local/modulo` and `id: modulo` in the configuration. This checks the profile without starting a conversation. Desktop and `web` have separate plugin lists. To uninstall from `web`, run the following command.
+Look for `# == @hexperus/dsh-modulo` and `id: modulo` in the configuration. This checks the profile without starting a conversation. Desktop and `web` have separate plugin lists. To uninstall from `web`, run the following command.
 
 ```sh
-dsh plugin --profile web remove @local/modulo
+dsh plugin --profile web remove @hexperus/dsh-modulo
 ```
 
 ### Draw your first diagram
@@ -75,27 +79,40 @@ dsh plugin --profile web remove @local/modulo
    ```
 
 2. Wait for the agent to report a successful save. Open **modulo** beside the chat tab. In a narrow window, look in the **…** menu.
-3. Select a package to see **Depends on** and **Used by**. Double-click the package or select **Open package** to enter it. Use the breadcrumb to go back.
+3. Click a node to see **Depends on** and **Used by**. Click it again to clear the selection. Double-click a package to enter it and use the breadcrumb to go back. With the keyboard, use Tab to focus a node, Space to select it and Enter to open a package.
 4. Double-click a file or click a source path to preview it in the right sidebar. Click the zoom percentage (**Fit diagram**) to fit the graph above the message box.
-
-For example, if `Checkout` calls `Stock` and holds a reference to `PaymentGateway`, the same relationships appear at two levels.
-
-| View | What you can trace |
-| --- | --- |
-| `src` | `Orders → Inventory` and `Orders → Payments` |
-| `src/orders/processing` | `Checkout → Stock` (dependency) and `Checkout → PaymentGateway` (association) |
 
 Arrows point from the user of a dependency to the file it uses. Faded cards with dashed borders show directly connected files outside the package. Hover over one or focus it with the keyboard to highlight its connections.
 
-### Update and share the graph
+Use the eye icon to hide or show external dependencies.
 
-Send the command again with a focused request. For the example above, you could ask the agent to check a change to checkout.
+<a id="python-demo"></a>
+### Try the Python demo
 
-```text
-/modulo-architecture Check the order in which Checkout reserves stock and charges the customer. Update its responsibility and keep the rest of the graph.
+Open `examples/python` as the working directory in DSH, open **modulo** and select **Order** to reproduce the screenshot. The [saved diagram](examples/python/.agents/modulo/architecture.json) covers the five files in `reporting/`. You can explore it without sending a command to the agent.
+
+| Relationship | Line and arrowhead | Source in the demo |
+| --- | --- | --- |
+| Inheritance | Solid, hollow triangle | [`Receipt` inherits `Document`](examples/python/reporting/receipt.py#L8) |
+| Association | Solid, open arrow | [`Receipt.order` holds an `Order`](examples/python/reporting/receipt.py#L9) |
+| Dependency | Dashed, open arrow | [`CsvExporter.export()` takes an `Order` argument](examples/python/reporting/csv_exporter.py#L9) |
+| Realization | Dashed, hollow triangle | [`CsvExporter` implements the `Exporter` protocol](examples/python/reporting/csv_exporter.py#L8) |
+
+Run the [demo script](examples/python/demo.py) from the repository root to print a receipt and a CSV row for the same order. It uses only the Python standard library.
+
+```sh
+python3 examples/python/demo.py
 ```
 
-Each save replaces the **whole graph** in `.agents/modulo/architecture.json` under the project working directory. Open panels watch that file. Different working directories have separate graphs. Back up the file before a major rewrite.
+### Update and share the graph
+
+Send the command again with a focused request. In the Python demo, you can ask the agent to check how the exporter uses the order.
+
+```text
+/modulo-architecture Review reporting/ only. Check whether CsvExporter stores the Order or only uses it during export. Update that relationship and keep the rest of the graph.
+```
+
+Conversations in the same working directory share one diagram. Each save replaces the **whole graph** in `.agents/modulo/architecture.json`. Open panels watch that file. Different working directories have separate graphs. Back up the file before a major rewrite.
 
 **Before sharing**, review the graph for paths, responsibilities, member names and verbatim source excerpts. To keep the diagram local, ignore `.agents/modulo/architecture.json` in the target project's Git configuration. Generating a graph uses your current agent and model settings.
 
@@ -107,7 +124,7 @@ Each save replaces the **whole graph** in `.agents/modulo/architecture.json` und
 <details>
 <summary>How the profile loads modulo and how a save reaches the diagram</summary>
 
-DSH resolves built-in bundles from its installation. When it reconciles the profile, the `dsh.bundle.patch` entry in [package.json](package.json) activates [cordis.patch.yml](cordis.patch.yml). The patch inserts one row with ID `modulo`, loading `./dist/host.js` with empty configuration. A later profile patch can override that ID. A package with no `dsh.bundle` installs as a plain dependency and adds no layer.
+DSH resolves built-in bundles from its installation. When it reconciles the profile, the `dsh.bundle.patch` entry in [package.json](package.json) activates [cordis.patch.yml](cordis.patch.yml). The patch registers `@hexperus/dsh-modulo` with ID `modulo`. DSH uses the package name to load the host entry and find the [component title](locale/en.json) and [icon](icon.svg). A later profile patch can override that ID. A package with no `dsh.bundle` installs as a plain dependency and adds no layer.
 
 The same package supplies the Web client. The agent writes one node per source file. The client derives packages from paths and shows direct incoming and outgoing connections at the current level.
 
@@ -168,7 +185,7 @@ Tool calls and results extend the conversation. Saving a file leaves earlier mes
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Empty view.** A generation prompt means there is no saved graph or it has no modules. `No connected files to display.` means all saved files are isolated. The diagram and selector hide isolated files.
+- **Empty view.** A generation prompt means there is no saved graph or it has no modules. `No connected files to display.` means all saved files are isolated. The diagram hides isolated files.
 - **Stale diagram.** Source edits alone do not redraw the graph. Ask the agent to inspect the changed files again. Path and excerpt checks cannot establish that every dependency is correct or complete.
 - **Failed save.** If an excerpt has moved, ask the agent to re-read the file and correct the line and text. If the existing graph is malformed, back it up and repair or restore it before saving again.
 - **Interface.** The diagram requires the DSH Web surface, including the one in Desktop. Plugin controls are in English. Responsibility text keeps the language the agent used.

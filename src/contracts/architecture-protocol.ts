@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { sessionArchitectureSchema } from './architecture-model.ts';
 import type { SessionArchitecture } from './architecture-model.ts';
 
-const packageName = '@local/modulo';
+const packageName = '@hexperus/dsh-modulo';
 const service = 'modulo';
 export const architectureRequestSchema = z.strictObject({ sessionId: z.string().trim().min(1) });
 export type ArchitectureRequest = z.infer<typeof architectureRequestSchema>;

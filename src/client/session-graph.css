@@ -24,7 +24,6 @@
 }
 
 .modulo-uml-frame {
-  container-type: inline-size;
   display: flex;
   flex-direction: column;
   max-block-size: max(12rem, var(--modulo-room));
@@ -32,7 +31,7 @@
 }
 .modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
 .modulo-uml-tools { flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
-.modulo-uml-tools select, .modulo-uml-zoom {
+.modulo-uml-zoom, .modulo-toggle-external {
   height: 32px;
   border: 1px solid var(--modulo-line);
   border-radius: 7px;
@@ -41,14 +40,23 @@
   font: inherit;
   font-size: 13px;
 }
-.modulo-uml-tools select {
-  min-width: 0;
-  max-width: min(15rem, 100%);
-  padding-inline: 10px;
-  text-overflow: ellipsis;
+.modulo-uml-zoom:hover, .modulo-toggle-external:hover { border-color: var(--modulo-stroke); }
+.modulo-toggle-external {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  padding: 0;
   cursor: pointer;
 }
-.modulo-uml-tools select:hover, .modulo-uml-zoom:hover { border-color: var(--modulo-stroke); }
+.modulo-toggle-external .modulo-icon { color: currentColor; }
+.modulo-toggle-external[data-hidden='true'] {
+  background: var(--modulo-tint);
+  border-color: var(--modulo-stroke);
+  color: var(--modulo-accent);
+}
+.modulo-toggle-external:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .modulo-scope { flex: 1 1 10rem; display: flex; align-items: center; gap: 3px; min-width: 0; }
 .modulo-scope > .modulo-icon { margin-left: 3px; width: 18px; height: 18px; }
 .modulo-scope ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 0; }
@@ -64,7 +72,7 @@
 }
 .modulo-scope span, .modulo-scope button { padding: 4px 6px; overflow-wrap: anywhere; text-align: start; }
 .modulo-scope span { font-weight: 600; }
-.modulo-scope button, .modulo-enter-package {
+.modulo-scope button {
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -72,16 +80,7 @@
   font: inherit;
   cursor: pointer;
 }
-.modulo-scope button:hover, .modulo-enter-package:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.modulo-enter-package {
-  height: 32px;
-  padding-inline: 10px;
-  border-radius: 7px;
-  background: var(--modulo-tint);
-  color: var(--modulo-accent);
-  font-size: 13px;
-  font-weight: 550;
-}
+.modulo-scope button:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .modulo-uml-zoom { flex: none; }
 .modulo-uml-zoom button {
   appearance: none;
@@ -107,10 +106,6 @@
 .modulo-uml-zoom button:enabled:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .modulo-uml-zoom button:disabled { opacity: 0.45; cursor: default; }
 .modulo-session-graph :focus-visible { outline: 2px solid var(--modulo-accent); outline-offset: -2px; }
-@container (max-width: 36rem) {
-  .modulo-scope { flex: 1 0 100%; }
-  .modulo-uml-tools select { flex: 1 1 5rem; max-width: 100%; }
-}
 
 .modulo-uml-viewport {
   /* The host publishes the space above its sticky composer. Let the actual

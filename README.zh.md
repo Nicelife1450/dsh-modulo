@@ -1,19 +1,23 @@
 ---
-description: "在 DeepSeek Harness 会话中生成项目架构图，沿依赖关系进入目录并打开源码。"
+description: "在 DeepSeek Harness 里用交互式架构图浏览项目，查看文件之间的依赖关系，直接从图中打开源码。"
 kind: "package-bundle"
 ---
 
-# @local/modulo
+# @hexperus/dsh-modulo
 
 [English](README.md) | 中文
 
 ## 概述
 
-在 DeepSeek Harness（DSH）里让 Agent 画出项目架构，沿着依赖箭头就能从目录找到具体的源文件。同一工作目录下的会话共享最近一次保存的图。通过正在使用的桌面端或 Web profile 的插件管理器安装或移除这个社区插件。浏览时直接读取已保存的图，代码变化后再次发送 `/modulo-architecture` 即可请求更新。
+**Modulo** 是一款 DeepSeek Harness（DSH）插件，能把项目的目录结构和代码依赖画成一张交互式架构图。你可以逐层展开目录，选中一个文件，查看它依赖哪些文件，又有哪些文件依赖它。
 
-![modulo 的 src 目录架构图。选中的 Host 依赖 Contracts 和 Persistence，Client 也依赖 Contracts。](docs/modulo-architecture.jpg)
+**给订单金额字段 `Order.total` 改名，要检查哪些文件？** 下图中的两条蓝色箭头表明，收据 [`Receipt`](examples/python/reporting/receipt.py#L13) 和 CSV 导出器 [`CsvExporter`](examples/python/reporting/csv_exporter.py#L13) 都依赖 `Order`。在 Modulo 里双击任一文件，就能看到它在哪里读取了 `total`。
 
-*上图是 modulo 自身的架构图。选中 `Host` 可以高亮它的依赖，点击 **Open package** 即可查看包内文件。*
+**怎么开始？** [安装并启用 Modulo](#use-this-package) 后，在项目对话中发送 `/modulo-architecture`。等 Agent 保存好架构图，打开对话旁的 **modulo** 标签即可查看。
+
+![modulo 中的 Python 示例。Receipt 继承 Document 并持有 Order，CsvExporter 实现 Exporter 协议并接收 Order 参数。](docs/modulo-architecture.jpg)
+
+*[Python 示例](#python-demo) 中的蓝色实线表示 `Receipt` 把订单保存在字段里，蓝色虚线表示 `CsvExporter` 只在导出时使用订单。*
 
 ## 目录
 
@@ -33,15 +37,15 @@ kind: "package-bundle"
 
 | DSH | modulo | 兼容情况 |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.0` | 已使用 React 19 和 Node.js 24.22.3 验证 |
-| 后续 `0.3.x` 预发布版和正式版 | `0.8.0` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
+| `0.3.0-rc.1` | `0.8.1` | 已使用 React 19 和 Node.js 24.22.3 验证 |
+| 后续 `0.3.x` 预发布版和正式版 | `0.8.1` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
 | `0.2.2-rc.5` | `0.7.10` | 请使用上一版安装包 |
 
-升级到 0.8.0 后，图文件格式和聊天指令保持不变。已有架构图可直接打开，无须重新生成。
+**从 `@local/modulo` 升级**　新旧包都注册了 `modulo` 插件。请先从当前 profile 卸载旧包，再安装 `@hexperus/dsh-modulo`。已有架构图可以直接打开，`/modulo-architecture` 指令保持不变。
 
 ### 安装到指定 profile
 
-已有来源可信的 `local-modulo-0.8.0.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
+已有来源可信的 `hexperus-dsh-modulo-0.8.1.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
 
 ```sh
 npm ci
@@ -49,21 +53,21 @@ npm run build
 npm pack
 ```
 
-最后一条命令会生成 `local-modulo-0.8.0.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@local/modulo` 误发布到 npm。
+最后一条命令会生成 `hexperus-dsh-modulo-0.8.1.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@hexperus/dsh-modulo` 误发布到 npm。
 
 **桌面端**　打开 **插件 → 添加插件**，粘贴安装包的绝对路径，安装后启用 **modulo**。更新本地版本时，先在插件详情页卸载旧版，再安装并启用新包。保留旧安装包以便回退。
 
 **Web 命令行**　如果你通过 DSH CLI 使用 `web` profile，请在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./local-modulo-0.8.0.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.1.tgz
 dsh --profile web --dump-config
 ```
 
-在配置输出中查找 `# == @local/modulo` 和 `id: modulo`，即可确认插件已加入该 profile，无须启动会话。桌面端和 `web` 分别维护插件列表。要从 `web` 卸载，请执行以下命令。
+在配置输出中查找 `# == @hexperus/dsh-modulo` 和 `id: modulo`，即可确认插件已加入该 profile，无须启动会话。桌面端和 `web` 分别维护插件列表。要从 `web` 卸载，请执行以下命令。
 
 ```sh
-dsh plugin --profile web remove @local/modulo
+dsh plugin --profile web remove @hexperus/dsh-modulo
 ```
 
 ### 画出第一张图
@@ -75,27 +79,40 @@ dsh plugin --profile web remove @local/modulo
    ```
 
 2. 等 Agent 报告保存成功后，打开对话旁的 **modulo** 标签。窗口较窄时，可以从 **…** 菜单找到它。
-3. 选中目录包，查看它依赖谁（**Depends on**）以及谁使用它（**Used by**）。双击目录包或点击 **Open package** 进入下一层，点击顶部路径返回上层。
+3. 单击节点查看它依赖谁（**Depends on**）以及谁使用它（**Used by**），再次单击取消选择。双击目录包进入下一层，点击顶部路径返回上层。也可以用 Tab 聚焦节点，空格键切换选中状态，回车键进入目录包。
 4. 双击文件节点或点击源码路径，在右侧栏预览文件。点击缩放百分比（**Fit diagram**），让整张图适配输入框上方的空间。
-
-例如，结账模块 `Checkout` 调用库存模块 `Stock`，并持有支付网关 `PaymentGateway` 的引用。进入订单目录后，就能看到这两条依赖对应的具体文件。
-
-| 当前位置 | 图中可追踪的关系 |
-| --- | --- |
-| `src` | `Orders → Inventory` 和 `Orders → Payments` |
-| `src/orders/processing` | `Checkout → Stock`（依赖）和 `Checkout → PaymentGateway`（关联） |
 
 箭头从使用方指向被使用方。带虚线边框的浅色卡片表示与当前包直接相连的包外文件。鼠标悬停或用键盘聚焦某张卡片，可以突出显示该文件及其连线。
 
-### 更新和共享架构图
+点击眼睛图标可隐藏或显示包外依赖。
 
-再次发送指令时可以附上具体要求。例如，结账逻辑变化后，可以请 Agent 核对执行顺序。
+<a id="python-demo"></a>
+### 体验 Python 示例
 
-```text
-/modulo-architecture 核对 Checkout 预留库存和扣款的先后顺序，更新它的职责说明，保留图中其余内容。
+在 DSH 中将 `examples/python` 设为工作目录，打开 **modulo** 标签，选中 **Order** 即可复现上图。[预存的架构图](examples/python/.agents/modulo/architecture.json) 展示了 `reporting/` 下的五个文件，无须向 Agent 发送指令。
+
+| 关系 | 线型与箭头 | 示例源码 |
+| --- | --- | --- |
+| 继承 | 实线，空心三角 | [`Receipt` 继承 `Document`](examples/python/reporting/receipt.py#L8) |
+| 关联 | 实线，开放箭头 | [`Receipt.order` 字段持有 `Order`](examples/python/reporting/receipt.py#L9) |
+| 依赖 | 虚线，开放箭头 | [`CsvExporter.export()` 接收 `Order` 参数](examples/python/reporting/csv_exporter.py#L9) |
+| 实现 | 虚线，空心三角 | [`CsvExporter` 实现 `Exporter` 协议](examples/python/reporting/csv_exporter.py#L8) |
+
+在仓库根目录运行[示例脚本](examples/python/demo.py)，即可看到同一笔订单的收据和 CSV 数据。脚本只用到了 Python 标准库。
+
+```sh
+python3 examples/python/demo.py
 ```
 
-每次保存都会替换项目工作目录下 `.agents/modulo/architecture.json` 中的**整张图**。打开的面板会监听这个文件。不同工作目录各自保存一张图。大幅修改前可以先备份该文件。
+### 更新和共享架构图
+
+再次发送指令时可以附上具体要求。例如，在 Python 示例中，可以请 Agent 核对导出器如何使用订单。
+
+```text
+/modulo-architecture 只检查 reporting/ 目录。核对 CsvExporter 是否保存了 Order，还是仅在导出时使用它。更新这条关系，保留图中其余内容。
+```
+
+同一工作目录下的会话共享一张架构图。每次保存都会替换 `.agents/modulo/architecture.json` 中的**整张图**。打开的面板会监听这个文件。不同工作目录各自保存一张图。大幅修改前可以先备份该文件。
 
 **分享前请检查图文件**。其中可能包含源码路径、职责、成员名和逐字引用的源码片段。如果只想保留在本地，请在目标项目的 Git 配置中忽略 `.agents/modulo/architecture.json`。生成架构图沿用当前会话的 Agent 和模型设置。
 
@@ -107,7 +124,7 @@ dsh plugin --profile web remove @local/modulo
 <details>
 <summary>展开查看 profile 如何加载插件，以及保存结果如何显示在图中</summary>
 
-DSH 从自身安装目录解析内置组合包。同步 profile 时，[package.json](package.json) 中的 `dsh.bundle.patch` 声明让 [cordis.patch.yml](cordis.patch.yml) 生效。补丁插入一行 ID 为 `modulo` 的配置，以空配置加载 `./dist/host.js`。后续 profile 补丁可覆盖同一 ID。缺少 `dsh.bundle` 声明的包只会成为普通依赖，不会加入配置层。
+DSH 从自身安装目录解析内置组合包。同步 profile 时，[package.json](package.json) 中的 `dsh.bundle.patch` 声明让 [cordis.patch.yml](cordis.patch.yml) 生效。补丁将 `@hexperus/dsh-modulo` 注册为 ID 为 `modulo` 的组件。DSH 通过包名加载 Host 入口，并查找[组件标题](locale/en.json)和[图标](icon.svg)。后续 profile 补丁可覆盖同一 ID。缺少 `dsh.bundle` 声明的包只会成为普通依赖，不会加入配置层。
 
 同一个包也提供 Web 客户端。Agent 按源文件保存节点，客户端根据路径聚合目录包，在当前层级展示直接依赖和直接引用方。
 
@@ -168,7 +185,7 @@ DSH 将工具描述和参数结构加入请求时会占用上下文。加载 Ski
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **面板为空。** 显示生成提示表示尚未保存图或图中没有模块。显示 `No connected files to display.` 表示已保存的文件均无连线。画布和选择列表都会隐藏孤立文件。
+- **面板为空。** 显示生成提示表示尚未保存图或图中没有模块。显示 `No connected files to display.` 表示已保存的文件均无连线。画布会隐藏孤立文件。
 - **图与源码不一致。** 仅修改源码不会重新生成图，请让 Agent 复查变更。路径和摘录校验无法保证每条依赖都准确无遗漏。
 - **保存失败。** 如果源码行号变化，请让 Agent 重新读取文件，修正行号和摘录。如果已有图文件损坏，请先备份，再修复或恢复该文件后重试。
 - **界面与语言。** 架构图依赖 DSH Web 界面，桌面端也提供该界面。插件控件使用英文，职责说明保留 Agent 写入时的语言。
