@@ -6,17 +6,16 @@ import AgentRegistry from '@deepseek-ai/dsh-agent';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { Context } from '@deepseek-ai/cordis';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand';
+import { ToolCallId } from '@deepseek-ai/dsh-llm';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
-import SessionStore from '@deepseek-ai/dsh-session';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools';
-import { executeToolBatch, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { expect, test } from 'vitest';
 import { ProjectService } from '../../src/host/project-service.ts';
 import { registerArchitectureTools } from '../../src/host/architecture-tools.ts';
+import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
 
 const graph = {
   sourceRoot: 'src',
@@ -46,20 +45,12 @@ async function withHost(use: (ctx: Context, unload: () => Promise<void>) => Prom
     await symlink(join(workspace, 'src', 'orders'), join(workspace, 'src', 'orders-alias'), 'junction');
     await symlink(join(workspace, 'src', 'payments'), join(workspace, 'src', 'orders', 'payment-files'), 'junction');
     await ctx.plugin(LocalFileSystem, { cwd: workspace });
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await mountSessions(ctx);
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace });
     await ctx.plugin(AgentRegistry);
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(Tools);
-    await ctx.inject(['tools'], toolCtx => {
-      // Native DSH's executor delegates to this same batch scheduler and pipeline.
-      const pipeline = new ToolExecutionPipeline(toolCtx);
-      toolCtx.tools.setExecutor({
-        describe: tools => ({ schemas: tools.map(tool => projectToolSchema(tool, false)) }),
-        execute: input => executeToolBatch(input, pipeline, () => 10),
-      });
-    });
+    await ctx.plugin(nativeRegistry);
     const store = new ProjectService(ctx);
     try {
       const registration = ctx.inject(['tools', 'agents', 'sessions', 'fs', 'sandboxPolicy'], toolCtx => { registerArchitectureTools(toolCtx, store); });
@@ -74,7 +65,7 @@ async function withHost(use: (ctx: Context, unload: () => Promise<void>) => Prom
 }
 
 async function createTestAgent(ctx: Context, cwd?: string): Promise<Agent> {
-  const session = ctx.sessions.create(undefined, cwd === undefined ? undefined : { meta: { cwd } });
+  const session = await createSession(ctx, cwd);
   // This test Agent supplies a live session; native dispatch does not need a model driver.
   const agent = { id: session.id, session } as Agent;
   await ctx.agents.register(agent);
@@ -101,7 +92,7 @@ test('native tools share a graph across sessions in the same project and isolate
     const separate = await createTestAgent(ctx, otherProject);
     const logged: SessionEvent[] = [];
     ctx.on('session/event', (session, event) => { if (session === current.session) logged.push(event); });
-    const states = ctx.tools.schemas(current);
+    const states = ctx.tools.getAll(current).map(tool => projectToolSchema(tool, false));
     expect(states.map(tool => tool.name)).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
     expect(states[1]?.parameters).toMatchObject({ required: ['graph'], properties: { graph: {
       required: ['sourceRoot', 'modules', 'dependencies'],
@@ -355,6 +346,6 @@ test('keeps DSH tool policy in the dispatch path and unregisters on unload', asy
       isError: false, value: { sessionId: agent.id, revision: 0, graph: null },
     });
     await unload();
-    expect(ctx.tools.schemas(agent)).toEqual([]);
+    expect(ctx.tools.getAll(agent)).toEqual([]);
   });
 });

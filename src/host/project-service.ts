@@ -1,6 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-agent';
-import type {} from '@deepseek-ai/dsh-client-connection';
 import type { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-query';
 import type {} from '@deepseek-ai/dsh-sandbox-policy';
@@ -51,7 +50,9 @@ export class ProjectService {
     { sessionId }: ArchitectureRequest, invocation: RemoteInvocation | undefined, signal?: AbortSignal,
   ): Promise<string> {
     const peer = invocation?.peer;
-    if (!peer || peer.principal.kind !== 'owner' || peer.id !== this.ctx.connection.browserPeer.id || peer.signal.aborted) {
+    // DSH 0.3 authenticates each desktop or web connection with its own owner Peer.
+    // The shared browserPeer is reserved for in-process calls.
+    if (!peer || peer.principal.kind !== 'owner' || peer.signal.aborted) {
       throw new ProjectAccessError();
     }
     const id = sessionId as SessionId;
@@ -60,7 +61,11 @@ export class ProjectService {
     if (live) return live.header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
     // DSH can open a saved chat before restoring its Agent into the live Session store.
     try {
-      const header = await this.ctx.sessionQuery.inspectSession(id, session => session.header, resolvedSignal);
+      // A watch needs only the directory. Release the observation before opening the file stream.
+      using observation = await this.ctx.sessionQuery.observeSession(id, {
+        signal: resolvedSignal, projectionMode: 'none',
+      });
+      const { header } = observation;
       if (header.id === id) return header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
     } catch (error) {
       if ((error as { code?: string } | null)?.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error;

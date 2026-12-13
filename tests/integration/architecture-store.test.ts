@@ -7,8 +7,6 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import { Peer } from '@deepseek-ai/dsh-client-connection';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
-import SessionStore from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
 import { expect, it } from 'vitest';
@@ -16,6 +14,7 @@ import { ProjectService } from '../../src/host/project-service.ts';
 import { ProjectAccessError, ProjectValidationError } from '../../src/host/project-errors.ts';
 import { ArchitectureStore } from '../../src/persistence/architecture-store.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
+import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
 
 const graphPath = '.agents/modulo/architecture.json';
 const authoredGraph = { ...sessionGraph, sourceRoot: 'src' };
@@ -32,12 +31,10 @@ async function withProject(use: (ctx: Context, projects: ProjectService, project
       await writeFile(path, '');
     }
     await ctx.plugin(LocalFileSystem, { cwd: project });
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await mountSessions(ctx);
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: project });
     await ctx.plugin(AgentRegistry);
     const browser = new Peer(ctx, { principal: { kind: 'owner' } });
-    ctx.reflect.provide('connection', { browserPeer: browser });
     const projects = new ProjectService(ctx);
     try {
       await use(ctx, projects, project, browser);
@@ -50,7 +47,7 @@ async function withProject(use: (ctx: Context, projects: ProjectService, project
 }
 
 async function createAgent(ctx: Context, project: string): Promise<Agent> {
-  const session = ctx.sessions.create(undefined, { meta: { cwd: project } });
+  const session = await createSession(ctx, project);
   const agent = { id: session.id, session } as Agent;
   await ctx.agents.register(agent);
   return agent;
@@ -116,6 +113,18 @@ it('rejects an unregistered Agent before reads and writes', async () => {
     await expect(projects.saveForAgent(authoredGraph, execution(forged))).rejects.toThrow('require a live Agent session');
     await expect(projects.getForAgent(execution(trusted))).resolves.toMatchObject({ revision: 0, graph: null });
     await expect(projects.getForBrowser({ sessionId: trusted.id }, undefined)).rejects.toBeInstanceOf(ProjectAccessError);
+  });
+});
+
+it('rejects reads and subscriptions from a disconnected owner even with a live session', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    const agent = await createAgent(ctx, project);
+    const request = { sessionId: agent.id };
+    const signal = new AbortController().signal;
+    const caller = invocation(browser, signal);
+    await browser.dispose();
+    await expect(projects.getForBrowser(request, caller)).rejects.toBeInstanceOf(ProjectAccessError);
+    await expect(projects.watchForBrowser(request, signal, caller).next()).rejects.toBeInstanceOf(ProjectAccessError);
   });
 });
 

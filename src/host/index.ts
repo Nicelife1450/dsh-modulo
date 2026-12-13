@@ -8,7 +8,7 @@ import { ProjectService } from './project-service.ts';
 
 export { ModuloArchitectureService };
 export const name = 'modulo';
-export const inject = ['connection', 'sessions', 'sessionQuery', 'agents', 'tools', 'typert', 'skills', 'fs', 'sandboxPolicy'];
+export const inject = ['sessions', 'sessionQuery', 'agents', 'tools', 'typert', 'skills', 'fs', 'sandboxPolicy'];
 
 export async function apply(ctx: Context): Promise<void> {
   const projects = new ProjectService(ctx);

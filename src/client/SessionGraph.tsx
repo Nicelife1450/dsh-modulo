@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/architecture-protocol.ts';
 import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreviewLimit,
   packageTabHeight, packageTabWidth } from './architecture-layout.ts';
@@ -124,7 +124,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
-  const viewedScope = useRef<{ directory?: string }>();
+  const viewedScope = useRef<{ directory?: string } | undefined>(undefined);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   type Interaction = {
     zoom?: number | 'fit';

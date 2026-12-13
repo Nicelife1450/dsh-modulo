@@ -13,7 +13,7 @@ elkjs is distributed under the [Eclipse Public License 2.0](https://www.eclipse.
 
 ## MIT-licensed components
 
-- `@deepseek-ai/dsh-util-workspace-path` 0.2.2-rc.5 — Copyright (c) 2026 DeepSeek
+- `@deepseek-ai/dsh-util-workspace-path` 0.3.0-rc.1 — Copyright (c) 2026 DeepSeek
 - `zod` 4.6.6 — Copyright (c) 2025 Colin McDonnell
 
 The following MIT license applies to both components.

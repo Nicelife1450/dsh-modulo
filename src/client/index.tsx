@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-api-gateway/client';
 import type {} from '@deepseek-ai/dsh-client-locale/client';
 import type { ConvViewProps } from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots';
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
 import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-protocol.ts';
 import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
 import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
@@ -58,7 +58,7 @@ const en = {
   noModules: 'No connected files to display.',
 };
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { modulo: keyof typeof en }
 }
 
@@ -110,7 +110,7 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
     onDirectoryChange(next);
   }, [onDirectoryChange]);
   const [connection, setConnection] = useState<ArchitectureSubscription>({ status: 'loading' });
-  const lastView = useRef<SessionArchitecture>();
+  const lastView = useRef<SessionArchitecture | undefined>(undefined);
   const [retry, setRetry] = useState(0);
   useEffect(() => subscribeArchitecture(remote, sessionId, state => {
     lastView.current = state.view;

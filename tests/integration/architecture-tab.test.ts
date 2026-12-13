@@ -5,6 +5,7 @@ import * as clientGateway from '@deepseek-ai/dsh-api-gateway/client';
 import * as clientRegistry from '@deepseek-ai/dsh-typert-registry/client';
 import { build } from 'esbuild';
 import React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { expect, test, vi } from 'vitest';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
 import type { ArchitectureSubscription } from '../../src/client/ArchitectureSubscription.ts';
@@ -43,6 +44,7 @@ test('registers a read-only conversation tab and restores the last directory for
     module: browser,
     setTimeout, clearTimeout,
     require(name: string) {
+      if (name === 'react/jsx-runtime') return jsxRuntime;
       expect(name).toBe('react');
       return react;
     },

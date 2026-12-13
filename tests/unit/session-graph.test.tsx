@@ -113,8 +113,8 @@ function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn(), viewpor
   const rendered = SessionGraph({ graph: input, labels, sourceNavigation,
     requestedDirectory: hooks.directory, onDirectoryChange: directory => { hooks.directory = directory; } });
   if (viewport) {
-    const canvas = region(rendered, labels.graph) as Element & { ref: { current: typeof viewport } };
-    canvas.ref.current = viewport;
+    const canvas = region(rendered, labels.graph) as Element & { props: { ref: { current: typeof viewport } } };
+    canvas.props.ref.current = viewport;
   }
   for (const effect of hooks.effects.splice(0)) effect();
   return rendered;

@@ -7,37 +7,37 @@ import AgentRegistry from '@deepseek-ai/dsh-agent';
 import { Peer } from '@deepseek-ai/dsh-client-connection';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
-import SessionStore from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
+import * as nativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { expect, test } from 'vitest';
 import * as host from '../../src/host/index.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
+import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
 
 test('registers the skill, tools, and Remote endpoints and reads the project graph after reloading', async () => {
   const root = await mkdtemp(join(tmpdir(), 'modulo-bundle-'));
   const ctx = new Context();
   try {
     await ctx.plugin(LocalFileSystem, { cwd: root });
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await mountSessions(ctx);
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root });
     await ctx.plugin(AgentRegistry);
     await ctx.plugin(SystemPrompt);
     await ctx.plugin(Tools);
+    await ctx.plugin(nativeRegistry);
     await ctx.plugin(SkillRegistry);
-    const session = ctx.sessions.create();
+    const session = await createSession(ctx);
     const browserPeer = new Peer(ctx, { principal: { kind: 'owner' } });
-    ctx.reflect.provide('sessionQuery', { inspectSession() { throw new Error('The test session is live.'); } });
+    ctx.reflect.provide('sessionQuery', { observeSession() { throw new Error('The test session is live.'); } });
     ctx.reflect.provide('connection', { browserPeer, rpc: { intercept: () => async () => {} } });
     new TypertRegistry(ctx);
     const gateway = new TypertGatewayService(ctx, {});
     const plugin = ctx.plugin(host);
     await plugin;
-    expect(ctx.tools.definitions().map(tool => tool.name).sort()).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
+    expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
     const skills = await ctx.skills.list({ cwd: root });
     expect(skills).toEqual([expect.objectContaining({
       name: 'modulo-architecture', source: 'bundled', invocation: { modelInvocable: true, userInvocable: true },
@@ -64,7 +64,7 @@ test('registers the skill, tools, and Remote endpoints and reads the project gra
     const saved = { sessionId: session.id, ...record };
     await expect(gateway.invoke(get)).resolves.toEqual(saved);
     await plugin.dispose();
-    expect(ctx.tools.definitions()).toEqual([]);
+    expect(ctx.tools.getAll()).toEqual([]);
     expect(await ctx.skills.list({ cwd: root })).toEqual([]);
     await expect(gateway.stream(request)).rejects.toMatchObject({ code: 'gateway/definition-unavailable' });
     expect(ctx.typert.local.get('modulo/getArchitecture')).toBeUndefined();

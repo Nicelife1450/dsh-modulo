@@ -11,6 +11,10 @@ kind: "package-bundle"
 
 在 DeepSeek Harness（DSH）里让 Agent 画出项目架构，沿着依赖箭头就能从目录找到具体的源文件。同一工作目录下的会话共享最近一次保存的图。通过正在使用的桌面端或 Web profile 的插件管理器安装或移除这个社区插件。浏览时直接读取已保存的图，代码变化后再次发送 `/modulo-architecture` 即可请求更新。
 
+![modulo 的 src 目录架构图。选中的 Host 依赖 Contracts 和 Persistence，Client 也依赖 Contracts。](docs/modulo-architecture.jpg)
+
+*上图是 modulo 自身的架构图。选中 `Host` 可以高亮它的依赖，点击 **Open package** 即可查看包内文件。*
+
 ## 目录
 
 - [使用本包](#use-this-package)
@@ -25,11 +29,19 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-**0.7.10** 在清单中指定的宿主版本为 **DSH 0.2.2-rc.5**。请选择已配置模型、能读取项目源码并有权写入图文件的会话。插件无须另配 API 密钥或其他参数。
+请选择已配置模型、能读取项目源码并有权写入图文件的会话。插件无须另配 API 密钥或其他参数。
+
+| DSH | modulo | 兼容情况 |
+| --- | --- | --- |
+| `0.3.0-rc.1` | `0.8.0` | 已使用 React 19 和 Node.js 24.22.3 验证 |
+| 后续 `0.3.x` 预发布版和正式版 | `0.8.0` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
+| `0.2.2-rc.5` | `0.7.10` | 请使用上一版安装包 |
+
+升级到 0.8.0 后，图文件格式和聊天指令保持不变。已有架构图可直接打开，无须重新生成。
 
 ### 安装到指定 profile
 
-已有来源可信的 `local-modulo-0.7.10.tgz` 时，可以跳过构建。自行打包时，请使用 **Node.js 24** 和 npm，在仓库根目录执行以下命令。
+已有来源可信的 `local-modulo-0.8.0.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
 
 ```sh
 npm ci
@@ -37,14 +49,14 @@ npm run build
 npm pack
 ```
 
-最后一条命令会生成 `local-modulo-0.7.10.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@local/modulo` 误发布到 npm。
+最后一条命令会生成 `local-modulo-0.8.0.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@local/modulo` 误发布到 npm。
 
 **桌面端**　打开 **插件 → 添加插件**，粘贴安装包的绝对路径，安装后启用 **modulo**。更新本地版本时，先在插件详情页卸载旧版，再安装并启用新包。保留旧安装包以便回退。
 
 **Web 命令行**　如果你通过 DSH CLI 使用 `web` profile，请在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./local-modulo-0.7.10.tgz
+dsh plugin --profile web add ./local-modulo-0.8.0.tgz
 dsh --profile web --dump-config
 ```
 

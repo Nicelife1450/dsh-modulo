@@ -6,8 +6,7 @@ import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway';
 import { Peer } from '@deepseek-ai/dsh-client-connection';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session';
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
+import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
 import { expect, it, vi } from 'vitest';
 import { TYPERT } from '../../src/contracts/architecture-protocol.ts';
@@ -15,6 +14,13 @@ import { ProjectService } from '../../src/host/project-service.ts';
 import { ModuloArchitectureService } from '../../src/host/architecture-service.ts';
 import { ProjectAccessError } from '../../src/host/project-errors.ts';
 import { sessionGraph } from '../fixtures/architecture/session-graph.ts';
+import { createSession, mountSessions } from '../fixtures/dsh-sessions.ts';
+
+declare module '@deepseek-ai/dsh-typert-protocol/types' {
+  interface PrincipalMap {
+    'modulo-test-guest': { readonly kind: 'modulo-test-guest' };
+  }
+}
 
 it('shares a project between live and cold sessions through the authorized browser’s read endpoints', async () => {
   const root = await mkdtemp(join(tmpdir(), 'modulo-remote-'));
@@ -23,19 +29,23 @@ it('shares a project between live and cold sessions through the authorized brows
   try {
     await mkdir(project);
     await ctx.plugin(LocalFileSystem, { cwd: root });
-    await ctx.plugin(SessionStore);
-    await ctx.plugin(SessionProjectionRegistry);
+    await mountSessions(ctx);
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root });
-    const live = ctx.sessions.create(undefined, { meta: { cwd: project } });
-    const cold = ctx.sessions.prepare(SessionId('cold'), { meta: { cwd: project } });
+    const live = await createSession(ctx, project);
+    const cold = buildSessionHeader(SessionId('cold'), { cwd: project });
     expect(ctx.sessions.get(cold.id)).toBeUndefined();
     const browser = new Peer(ctx, { principal: { kind: 'owner' } });
-    const other = new Peer(ctx, { principal: { kind: 'owner' } });
-    ctx.reflect.provide('connection', { browserPeer: browser, rpc: { intercept: () => async () => {} } });
-    ctx.reflect.provide('sessionQuery', { async inspectSession<T>(id: SessionId, read: (session: typeof cold) => T) {
+    const inProcess = new Peer(ctx, { principal: { kind: 'owner' } });
+    const guest = new Peer(ctx, { principal: { kind: 'modulo-test-guest' } });
+    ctx.reflect.provide('connection', { browserPeer: inProcess, rpc: { intercept: () => async () => {} } });
+    // Even when the gateway admits the guest, Modulo must refuse project data.
+    ctx.reflect.provide('remoteAccess', { decide: () => ({ kind: 'allow' }) });
+    const release = vi.fn();
+    const observeSession = vi.fn(async (id: SessionId) => {
       if (id !== cold.id) throw Object.assign(new Error('Session not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' });
-      return read(cold);
-    } });
+      return { header: cold, [Symbol.dispose]: release };
+    });
+    ctx.reflect.provide('sessionQuery', { observeSession });
     await new TypertRegistry(ctx).register(TYPERT);
     const gateway = new TypertGatewayService(ctx, {});
     const store = new ProjectService(ctx);
@@ -46,8 +56,15 @@ it('shares a project between live and cold sessions through the authorized brows
       const liveEmpty = { sessionId: live.id, revision: 0 as const, graph: null };
       const coldEmpty = { ...liveEmpty, sessionId: cold.id };
       await expect(gateway.invoke(request)).resolves.toEqual(liveEmpty);
+      await expect(gateway.invoke({ ...request, peer: inProcess })).resolves.toEqual(liveEmpty);
+      expect(observeSession).not.toHaveBeenCalled();
       await expect(gateway.invoke(coldRequest)).resolves.toEqual(coldEmpty);
-      await expect(gateway.invoke({ ...request, peer: other })).rejects.toMatchObject({
+      expect(observeSession).toHaveBeenCalledWith(cold.id, expect.objectContaining({ projectionMode: 'none' }));
+      expect(release).toHaveBeenCalledTimes(1);
+      observeSession.mockResolvedValueOnce({ header: live.header, [Symbol.dispose]: release });
+      await expect(gateway.invoke(coldRequest)).rejects.toMatchObject({ code: 'modulo/forbidden' });
+      expect(release).toHaveBeenCalledTimes(2);
+      await expect(gateway.invoke({ ...request, peer: guest })).rejects.toMatchObject({
         code: 'modulo/forbidden', message: 'The requested session is unavailable to this browser.', details: {},
       });
       await expect(gateway.invoke({ ...request, args: { request: { sessionId: 'another-profile' } } })).rejects.toMatchObject({
@@ -57,13 +74,15 @@ it('shares a project between live and cold sessions through the authorized brows
       await expect(gateway.invoke({ ...request, method: 'setArchitecture' })).rejects.toMatchObject({ code: 'gateway/invocation-unavailable' });
 
       const watch = { ...coldRequest, method: 'watchArchitecture' };
-      const blocked = (await gateway.stream({ ...watch, peer: other }))[Symbol.asyncIterator]();
+      const blocked = (await gateway.stream({ ...watch, peer: guest }))[Symbol.asyncIterator]();
       await expect(blocked.next()).rejects.toMatchObject({
         code: 'modulo/forbidden', message: 'The requested session is unavailable to this browser.', details: {},
       });
       const stream = (await gateway.stream(watch))[Symbol.asyncIterator]();
       try {
         await expect(stream.next()).resolves.toEqual({ done: false, value: coldEmpty });
+        // A subscription must not pin the historical session while waiting for changes.
+        expect(release).toHaveBeenCalledTimes(3);
         const graph = { ...sessionGraph, sourceRoot: 'src' };
         await mkdir(join(project, '.agents/modulo'), { recursive: true });
         await writeFile(join(project, '.agents/modulo/architecture.json'), JSON.stringify({ revision: 1, graph }));

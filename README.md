@@ -11,6 +11,10 @@ English | [中文](README.zh.md)
 
 Ask your DeepSeek Harness (DSH) agent to draw the project, then follow a dependency from a directory to the source file that uses it. Conversations in the same working directory share the last saved diagram. Install this community bundle in the Desktop or Web profile you use, and remove it through the same plugin manager. Browsing uses the saved graph. Run `/modulo-architecture` again after changing the code.
 
+![Modulo's src directory with Host selected. Host depends on Contracts and Persistence. Client also depends on Contracts.](docs/modulo-architecture.jpg)
+
+*Modulo showing its own architecture. Select `Host` to highlight its dependencies, then choose **Open package** to explore the files inside.*
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -25,11 +29,19 @@ Ask your DeepSeek Harness (DSH) agent to draw the project, then follow a depende
 <a id="use-this-package"></a>
 ## Use this package
 
-Version **0.7.10** targets **DSH 0.2.2-rc.5** exactly. Use a project conversation with a configured model, source access and permission to write the graph. The plugin has no separate API key or settings.
+Use a project conversation with a configured model, source access and permission to write the graph. The plugin has no separate API key or settings.
+
+| DSH | modulo | Compatibility |
+| --- | --- | --- |
+| `0.3.0-rc.1` | `0.8.0` | Tested with React 19 and Node.js 24.22.3 |
+| Later `0.3.x` releases and prereleases | `0.8.0` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
+| `0.2.2-rc.5` | `0.7.10` | Use the previous build |
+
+Upgrading to 0.8.0 keeps the existing graph file and the same chat command. You can open a previously saved diagram without regenerating it.
 
 ### Install into a profile
 
-If you already have a trusted `local-modulo-0.7.10.tgz`, skip the build. Otherwise, use **Node.js 24** and npm in the repository root.
+If you already have a trusted `local-modulo-0.8.0.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
 
 ```sh
 npm ci
@@ -37,14 +49,14 @@ npm run build
 npm pack
 ```
 
-The last command creates `local-modulo-0.7.10.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@local/modulo` to npm.
+The last command creates `local-modulo-0.8.0.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@local/modulo` to npm.
 
 **Desktop.** Open **Plugins → Add plugin**, paste the absolute path to the tarball, install it and enable **modulo**. To update a local build, uninstall the old copy from its plugin page, then install and enable the new tarball. Keep the previous tarball for rollback.
 
 **Web CLI.** If you run the `web` profile with the DSH CLI, run these commands from the directory containing the tarball.
 
 ```sh
-dsh plugin --profile web add ./local-modulo-0.7.10.tgz
+dsh plugin --profile web add ./local-modulo-0.8.0.tgz
 dsh --profile web --dump-config
 ```
 
@@ -168,7 +180,7 @@ Tool calls and results extend the conversation. Saving a file leaves earlier mes
 <details>
 <summary>Development and contribution checks</summary>
 
-After `npm ci`, run the checks from the repository root with Node.js 24.
+After `npm ci`, run the checks from the repository root with Node.js 24.22.3.
 
 ```sh
 npm run build
