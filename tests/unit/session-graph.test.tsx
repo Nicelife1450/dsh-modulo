@@ -15,6 +15,8 @@ vi.mock('../../src/client/use-architecture-layout.ts', () => ({
 const hooks = vi.hoisted(() => ({
   selected: undefined as string | undefined,
   directory: undefined as string | undefined,
+  zoom: undefined as 'fit' | number | undefined,
+  viewportSize: { width: 0, height: 0 },
   effects: [] as (() => void)[],
 }));
 vi.mock('react', async importOriginal => {
@@ -22,12 +24,15 @@ vi.mock('react', async importOriginal => {
   return {
     ...react,
     useId: () => 'graph-test',
-    useRef: () => ({ current: null }),
+    useRef: (initial: unknown) => ({ current: initial }),
     useEffect: (effect: () => void) => { hooks.effects.push(effect); },
     useMemo: <T,>(calculate: () => T) => calculate(),
-    useState: (initial: unknown) => [initial, () => {}],
-    useReducer: () => [{ selectedId: hooks.selected }, (patch: { selectedId?: string }) => {
+    useState: () => [hooks.viewportSize, (update: (value: typeof hooks.viewportSize) => typeof hooks.viewportSize) => {
+      hooks.viewportSize = update(hooks.viewportSize);
+    }],
+    useReducer: () => [{ selectedId: hooks.selected, zoom: hooks.zoom }, (patch: { selectedId?: string; zoom?: typeof hooks.zoom }) => {
       if ('selectedId' in patch) hooks.selected = patch.selectedId;
+      if ('zoom' in patch) hooks.zoom = patch.zoom;
     }],
   };
 });
@@ -70,6 +75,7 @@ type Element = ReactElement<{
   'data-external'?: boolean;
   'data-triangle'?: boolean;
   className?: string;
+  style?: React.CSSProperties;
   'aria-current'?: string;
   'aria-label'?: string;
   'aria-pressed'?: boolean;
@@ -98,12 +104,18 @@ function strings(node: ReactNode): string[] {
 beforeEach(() => {
   hooks.selected = undefined;
   hooks.directory = undefined;
+  hooks.zoom = undefined;
+  hooks.viewportSize = { width: 0, height: 0 };
 });
 
-function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn()) {
+function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn(), viewport?: { clientWidth: number; clientHeight: number }) {
   const sourceNavigation = createSourceNavigation({ openResourceIn }, 'shop' as Parameters<typeof createSourceNavigation>[1]);
   const rendered = SessionGraph({ graph: input, labels, sourceNavigation,
     requestedDirectory: hooks.directory, onDirectoryChange: directory => { hooks.directory = directory; } });
+  if (viewport) {
+    const canvas = region(rendered, labels.graph) as Element & { ref: { current: typeof viewport } };
+    canvas.ref.current = viewport;
+  }
   for (const effect of hooks.effects.splice(0)) effect();
   return rendered;
 }
@@ -125,6 +137,34 @@ test('renders a nonempty graph without a default selection and offers an enabled
   expect(placeholder?.props.disabled).not.toBe(true);
   expect(strings(placeholder)).toEqual([labels.modules]);
   expectNoSelection(tree);
+});
+
+test('fit follows the available viewport as the composer and sidebar resize', () => {
+  const viewport = { clientWidth: 300, clientHeight: 128, scrollTo: vi.fn() };
+  let resize!: () => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe(element: unknown) { expect(element).toBe(viewport); }
+    disconnect() {}
+  });
+  try {
+    const tree = renderGraph(graph, vi.fn(), viewport);
+    resize();
+    region(tree, labels.fit).props.onClick?.();
+    expect(viewport.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0 });
+    const dimensions = () => elements(region(renderGraph(graph), labels.graph))
+      .find(element => element.props.className === 'modulo-uml-plane')?.props.style;
+    // Layout fixture is 240 × 256. Height is limiting until the sidebar opens.
+    expect(dimensions()).toEqual({ width: 120, height: 128 });
+    viewport.clientHeight = 192;
+    resize();
+    expect(dimensions()).toEqual({ width: 180, height: 192 });
+    viewport.clientWidth = 90;
+    resize();
+    expect(dimensions()).toEqual({ width: 90, height: 96 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('opens detail links and double-clicked nodes through the session sidebar', () => {

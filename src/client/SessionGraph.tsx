@@ -45,6 +45,21 @@ const relationshipOrder = ['dependency', 'generalization', 'association', 'reali
 const hasTriangle = (kind: Relationship) => kind === 'generalization' || kind === 'realization';
 const arrowHead = (triangle: boolean) => triangle ? 'M 1 1 L 11 6 L 1 11 Z' : 'M 3 2 L 11 6 L 3 10';
 
+const iconPaths = {
+  tree: 'M3 3h7v5H3z M6.5 8v10H13 M6.5 12H13 M13 9h8v5h-8z M13 16h8v5h-8z',
+  package: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm-9 5 9 5 9-5m-9 5v10M7.5 4.5l9 5',
+  file: 'M5 3h9l5 5v13H5z M14 3v6h5 M10 12l-2 2.5 2 2.5m4-5 2 2.5-2 2.5',
+  enter: 'm9 6 6 6-6 6',
+  fit: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',
+};
+
+function Icon({ name }: { name: keyof typeof iconPaths }) {
+  return <svg className="modulo-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d={iconPaths[name]} />
+  </svg>;
+}
+
 function EdgeMarker({ id, triangle, active }: { id: string; triangle: boolean; active: boolean }) {
   return <marker id={id} viewBox="0 0 12 12" refX={11} refY={6} markerWidth={12} markerHeight={12}
     markerUnits="userSpaceOnUse" orient="auto" data-active={active}>
@@ -159,7 +174,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   useEffect(() => {
     if (selectedId !== undefined && !selected) updateInteraction({ selectedId: undefined, failedSource: undefined });
   }, [selectedId, selected]);
-  const fittedZoom = ready && viewportSize.width
+  const fittedZoom = ready && viewportSize.width && viewportSize.height
     ? Math.min(1, viewportSize.width / ready.width, viewportSize.height / ready.height) : 1;
   const scale = zoom === 'fit' ? fittedZoom : zoom ?? Math.max(0.72, fittedZoom);
 
@@ -168,17 +183,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     if (!element) return;
     const resize = () => {
       const width = element.clientWidth;
-      const maxHeight = Number.parseFloat(getComputedStyle(element).maxBlockSize);
-      const height = Number.isFinite(maxHeight) ? Math.max(1, maxHeight - 2) : Infinity;
+      const height = element.clientHeight;
       setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
     };
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    window.addEventListener('resize', resize);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', resize);
-    };
+    return () => observer.disconnect();
   }, [graph.modules.length > 0]);
 
   useEffect(() => {
@@ -277,6 +287,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     <div className="modulo-uml-frame">
       <div className="modulo-uml-tools">
         {breadcrumbs.length > 0 && <nav className="modulo-scope" aria-label={labels.scope}>
+          <Icon name="tree" />
           <ol>{breadcrumbs.map((path, index) => {
             const label = path === '.' ? labels.workspace : index === 0 ? path : path.split('/').at(-1);
             return <li key={path}>{index === breadcrumbs.length - 1
@@ -302,12 +313,15 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
           <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => {
             setZoom('fit');
             viewport.current?.scrollTo({ top: 0, left: 0 });
-          }}>{Math.round(scale * 100)}%</button>
+          }}><Icon name="fit" />{Math.round(scale * 100)}%</button>
           <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= 1.6}
             onClick={() => setZoom(Math.min(1.6, scale + 0.15))}>+</button>
         </div>
       </div>
-      <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}>
+      {/* Keep the natural height independent of fit. Otherwise a diagram that
+          shrank with the composer could never grow again when it collapses. */}
+      <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}
+        style={{ flexBasis: ready && Math.ceil(ready.height * Math.max(1, scale)) }}>
         {ready ? <div className="modulo-uml-plane" style={{ width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) }}>
           <div className="modulo-uml-board" style={{ width: ready.width, height: ready.height, transform: `scale(${scale})` }}>
             <svg className="modulo-uml-wires" width={ready.width} height={ready.height} aria-hidden="true" focusable="false">
@@ -342,9 +356,12 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                   primaryPath ? () => showSource(module.id, primaryPath) : undefined}>
                 {packagePath ? <span className="modulo-uml-package" style={{ paddingTop: packageTabHeight }}>
                   <span className="modulo-uml-package-tab" style={{ width: packageTabWidth, height: packageTabHeight + 1 }} aria-hidden="true" />
-                  <span className="modulo-uml-package-body"><strong>{module.name}</strong></span>
+                  <span className="modulo-uml-package-body">
+                    <Icon name="package" /><strong>{module.name}</strong><Icon name="enter" />
+                  </span>
                 </span> : <>
                   <span className="modulo-uml-node-header">
+                    <Icon name="file" />
                     {groups.length > 0 ? outside && <span className="modulo-uml-stereotype">{labels.externalFile}</span> :
                       (outside || module.uml?.kind !== 'class') && <span className="modulo-uml-stereotype">
                         {module.uml?.kind !== 'class' && `«${module.uml?.kind ?? 'module'}»`}
@@ -392,7 +409,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     </div>
     {selected && <section id={detailId} className="modulo-uml-details" aria-label={labels.details} aria-live="polite">
       <div className="modulo-uml-details-intro">
-        <h3>{selected.name}</h3>
+        <h3><Icon name={selectedPackage ? 'package' : 'file'} />{selected.name}</h3>
         {selected.responsibility && <p>{selected.responsibility}</p>}
         {selectedOutside && <p className="modulo-uml-stereotype">{labels.externalFile}</p>}
       </div>

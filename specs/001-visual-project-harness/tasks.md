@@ -17,7 +17,7 @@ description: "modulo 已交付基线与 host/client/contracts/persistence 重构
 - [X] T007 目录包、声明分组、源码预览、英文 UI、简洁关系和会话包路径恢复。
 - [X] T008 移除旧开发工作流与额外运行环境依赖。
 - [X] T009 构建、打包并安装 0.7.9，核对工具／Skill 及 Client 标签注册。
-- [ ] T010 在已登录实际页面走通生成／更新、图详情、源码预览、会话切换、嵌套包恢复、刷新和重连。没有浏览器控制时不能以注册或单测代替。
+- [ ] T010 在已登录实际页面走通生成／更新、图详情、源码预览、会话切换、嵌套包恢复、刷新和重连。2026-12-13 已完成首轮走查及两处修复复验。双面板实时同步和断线后的订阅重建仍待实机确认，见下方验收记录。
 
 ## 当前源码重构
 
@@ -53,6 +53,43 @@ description: "modulo 已交付基线与 host/client/contracts/persistence 重构
 - [X] T028 初始和进入包后不默认选择，未选择时画布及选择提示可用；选择后展示详情，失效选择清空不自动改选。选中的外部模块和任意选中模块的关联线保持清晰；回归、构建并安装核对。
 
 ## 验收记录
+
+### 2026-12-13 · T010 实际页面验收
+
+在 macOS 的 DeepSeek Harness 桌面端使用已安装的 `@local/modulo@0.7.9`。对本仓库的两个会话只做浏览操作。另建临时工作区，用一次会话完成两轮 `/modulo-architecture`。样例包含 `orders/processing/checkout.ts`、`payments/payment-gateway.ts`、`inventory/stock.ts` 和 `unused/standalone.ts`，源码根为 `src`。
+
+| 场景 | 页面和文件核对结果 |
+| --- | --- |
+| 生成与显示 | 首次打开显示生成提示，保存后面板自动出现 Orders、Payments、Inventory。图文件 revision 1 有 4 个文件、2 条关系。孤立文件保留在磁盘，Unused 在画布和列表中隐藏。 |
+| 选择和关系 | 初始和进入包时均未选中。键盘选择 Orders 后可直接看到指向 Payments 和 Inventory 的两条箭头和两项 Depends on。进入 Processing 后，Checkout 的两项关系分别为 PaymentGateway · Association 和 Stock · Dependency。 |
+| 更新与错误保护 | 将关联证据从第 5 行错写为第 6 行，工具报告 `graph.dependencies[0].evidence` 不匹配，回读仍是 revision 1。修正后保存为 revision 2，文件仅修订号和 Checkout 职责改变。原面板保留选中项并显示“预留库存成功后向支付网关发起扣款”。 |
+| 交互与源码 | 鼠标分别移到两张包外卡片时，对应卡片和连线恢复清晰。Tab 移到另一张卡片时，已选卡片及关联线仍清晰。点击源码链接和双击文件分别在右栏打开了 `src/persistence/architecture-store.ts` 和 `src/host/index.ts`。 |
+| 导航与语言 | 切换聊天后恢复 `src/orders/processing`，面包屑可回到父目录。同项目两个会话分别恢复 host 和 persistence，后者只显示 ArchitectureStore 及其直接外部调用者 ProjectService。中英文宿主下插件标签均为英文，中文职责保持原文。 |
+| 文件变化 | 在样例目录临时替换图文件。移除选中的 Stock 会清空详情，回退版本恢复 Stock 时没有恢复旧选择。所有文件孤立时出现 `No connected files to display.`。全孤立或当前包变成源码根后再恢复原图，位置均回到总览。 |
+| 刷新和重启 | 在 Processing 中重载页面，另在 Orders 中完全退出并重启 DSH。两次均回到同一会话的 src 总览，无默认选择。重启后再次进入 Checkout，仍能看到 revision 2 的新职责和两项关系。 |
+| 单页离线恢复 | 分别在总览和 orders 内模拟当前页面离线，临时从样例图移除 Stock 及其关系。离线时保留旧图，恢复网络模拟设置后无须刷新，Inventory 包或 Stock 卡片随即消失，目录不变。未观察到插件重连提示，无法确认订阅是否重建。 |
+
+样例图已恢复为 Agent 写入的 revision 2。宿主语言恢复为中文，页面网络模拟恢复为 No throttling。同项目的两个会话已分别验证读图和目录恢复。当前桌面端未找到并排打开两个会话的入口，两个同时打开的面板能否同步更新仍待验证。
+
+**0.7.9 复现的两处问题**
+
+1. **空图未清除目录记忆。** 停在 `src/orders`，把样例替换为合法的空图（`modules: []`、`dependencies: []`），待生成提示出现后再发布含 orders 的图。预期停在 `src`，实际自动回到 `src/orders`。连续升版和切换标签后回退版本均复现。空图时 [ArchitectureTab](../../src/client/index.tsx) 不挂载 [SessionGraph](../../src/client/SessionGraph.tsx)，因此没有执行原有的目录清理逻辑。
+2. **适应画布后底部仍被遮挡。** 在本项目进入 host，左侧栏打开、右侧栏关闭、页面滚动到顶部，点击 Fit diagram。实测比例为 59%，聊天输入框遮住 HostIndex 下半部分，向下滚动外层页面可看到完整卡片和图例。重启后复现。放大、缩小和适应按钮均可操作。
+
+### 2026-12-13 · 0.7.10 修复复验
+
+在同一台 Mac 上通过 DSH 插件管理器替换并启用本地构建。Host 和 Client 的 SHA-256 分别与构建产物一致，保留 0.7.9 安装包。项目架构图仍为 revision 4。
+
+| 场景 | 实际结果 |
+| --- | --- |
+| 空图后连续升版 | 进入样例的 `src/orders`，发布空图并看到生成提示。再发布含 orders 的图后停在 `src`，无默认选择。 |
+| 空图后切换标签并回退 | 再次进入 orders，发布空图，看到提示后切换到对话。逐字节恢复原始 revision 2 并重开 modulo，仍在 `src` 总览。 |
+| 画布与输入框 | 在原窗口进入 Host 并点击 Fit diagram，51% 下 HostIndex 和图例完整显示在输入框上方。临时输入五个空行后自动缩至 41%，撤销后恢复 51%。全程未发消息。 |
+| 窄栏和详情 | 双击 HostIndex 成功预览 `src/host/index.ts`。工具栏与图例自动换行，画布缩至 40%，关闭侧栏后恢复 51%。样例中选中 Orders 和 Checkout，分别核对包与文件图标、选中边框、关联线、路径和中文职责。 |
+
+DSH 自带 Node 24.21.0 构建和 TypeScript 检查通过，91 条生产依赖无违规。独立安装在临时目录的 Node 24.21.0 和系统 Node 25.9.0 各通过 136 项单元与 20 项集成测试，覆盖视口变化、空图清理和会话隔离。双面板同步和断线后的订阅重建仍需桌面实测。
+
+### 历史记录
 
 - 2026-11-28 初始选择补正：取消首项回退；初始、进入包及失效选择后没有默认模块，画布继续显示，选择提示可清空，详情仅在选择后出现。选中的外部卡片及所有选中模块的相邻边恢复清晰。独立生产源码复核无阻断。Node24构建、TypeScript及91条依赖检查通过；系统Node25下135项单元与20项集成共155项通过。0.7.9已重新安装，applied无警告，Host／Client哈希与构建一致，已连接Client标签active；真实页面视觉仍单列。
 

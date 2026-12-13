@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import React from 'react';
 import { expect, test, vi } from 'vitest';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
+import type { ArchitectureSubscription } from '../../src/client/ArchitectureSubscription.ts';
 import type { SourceNavigation } from '../../src/client/source-navigation.ts';
 import type { SessionArchitecture } from '../../src/contracts/architecture-model.ts';
 
@@ -24,11 +25,26 @@ test('registers a read-only conversation tab and restores the last directory for
     external: ['react'], loader: { '.css': 'text' },
   });
   const browser = { exports: {} as { inject: string[]; apply(ctx: Context): Promise<() => Promise<void>> } };
+  // Exercise the registered tab's effects without a DOM. Supply the received
+  // snapshot while keeping initialDirectory and the session cache real.
+  let connection: ArchitectureSubscription = { status: 'loading' };
+  const setDirectory = vi.fn();
+  const react = {
+    ...React,
+    useState(initial: unknown) {
+      if (initial && typeof initial === 'object' && 'status' in initial) return [connection, vi.fn()];
+      return [initial, typeof initial === 'string' ? setDirectory : vi.fn()];
+    },
+    useCallback: (callback: unknown) => callback,
+    useRef: () => ({}),
+    useEffect: (effect: () => (() => void) | undefined) => effect()?.(),
+  };
   runInNewContext(outputFiles[0]!.text, {
     module: browser,
+    setTimeout, clearTimeout,
     require(name: string) {
       expect(name).toBe('react');
-      return React;
+      return react;
     },
   });
   type Tab = React.ReactElement<{
@@ -81,6 +97,23 @@ test('registers a read-only conversation tab and restores the last directory for
     for await (const frame of view.remote.watchArchitecture({ sessionId: 'tools' })) frames.push(frame);
     expect(frames).toEqual([empty]);
     expect(open).toHaveBeenCalledExactlyOnceWith('/api', 'modulo/watchArchitecture', { args: { request: { sessionId: 'tools' } } }, expect.any(AbortSignal), expect.anything());
+    otherView.onDirectoryChange?.('src/host');
+    for (const graph of [null, { sourceRoot: 'src', modules: [], dependencies: [] }]) {
+      view.onDirectoryChange?.('src/client/layout');
+      const tab = component({ sessionId: 'tools' });
+      const render = tab.type as React.FunctionComponent<typeof tab.props & { t: (key: string) => string }>;
+      const props = { ...tab.props, t: (key: string) => key };
+      connection = { status: 'loading' };
+      setDirectory.mockClear();
+      render(props);
+      expect(setDirectory).not.toHaveBeenCalled();
+      expect(component({ sessionId: 'tools' }).props.initialDirectory).toBe('src/client/layout');
+      connection = { status: 'live', view: { ...empty, graph } };
+      render(props);
+      expect(setDirectory).toHaveBeenCalledExactlyOnceWith(undefined);
+      expect(component({ sessionId: 'tools' }).props.initialDirectory).toBeUndefined();
+      expect(component({ sessionId: 'other' }).props.initialDirectory).toBe('src/host');
+    }
     await client.dispose();
     expect(ctx.typert.remotes.list()).toHaveLength(0);
   } finally {

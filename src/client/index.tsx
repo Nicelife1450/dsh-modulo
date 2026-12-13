@@ -119,6 +119,12 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
 
   const { view, status } = connection;
   const graph = view?.graph;
+  // SessionGraph normally discards stale paths, but it unmounts for an empty
+  // project. Only a received snapshot can invalidate a remembered directory.
+  useEffect(() => {
+    if (view && !graph?.modules.length && directory !== undefined) changeDirectory(undefined);
+  }, [view, graph, directory, changeDirectory]);
+
   return <section className="modulo-session-panel" aria-label={t('title')}>
     <style>{panelStyle}</style>
     {status === 'loading' && <p role="status">{t('loading')}</p>}
@@ -144,8 +150,23 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
 }
 
 const panelStyle = `
-  .modulo-session-panel { display: grid; gap: 1rem; min-width: 0; padding: 1rem; }
+  .modulo-session-panel {
+    --modulo-padding: 14px;
+    --modulo-room: calc(var(--dsh-conversation-viewport-height, 100dvh - 5rem) - var(--dsh-composer-height, 9rem) - 2 * var(--modulo-padding));
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: var(--modulo-padding);
+  }
   .modulo-session-panel p { margin: 0; overflow-wrap: anywhere; }
+  .modulo-session-panel > p {
+    padding: 20px;
+    border: 1px dashed var(--dsw-alias-border-l3);
+    border-radius: 12px;
+    color: var(--dsw-alias-label-secondary);
+    font-size: 14px;
+    text-align: center;
+  }
   .modulo-session-panel > div > button { padding: .375rem .625rem; border: 1px solid var(--dsw-alias-border-l3); border-radius: .5rem;
     background: var(--dsw-alias-button-elevated-fill); color: inherit; font: inherit; }
   .modulo-session-panel > div > button { cursor: pointer; }
