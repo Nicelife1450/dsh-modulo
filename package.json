@@ -1,6 +1,6 @@
 {
   "name": "@hexperus/dsh-modulo",
-  "version": "0.8.1",
+  "version": "0.8.6",
   "private": true,
   "description": "Draw project architecture in DeepSeek Harness chats and explore dependencies down to the source file.",
   "license": "MIT",

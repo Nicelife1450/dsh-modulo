@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 import { layoutArchitecture } from './architecture-layout.ts';
 import type { ArchitectureLayout } from './architecture-layout.ts';
+import { externalTransition, type LayoutBlend } from './architecture-transition.ts';
 
 type LayoutScope = {
   graph: ArchitectureGraph;
@@ -11,17 +12,58 @@ type LayoutScope = {
   directory: string | undefined;
 };
 
-export function useArchitectureLayout(scope: LayoutScope) {
-  const [state, setState] = useState<{ scope: LayoutScope; layout: ArchitectureLayout | 'failed' }>();
+type Transition = ReturnType<typeof externalTransition>;
+type LayoutPair = { shown: ArchitectureLayout; transition: Transition };
+type Frame = {
+  scope: LayoutScope;
+  layout: ArchitectureLayout | 'failed' | undefined;
+  externalOpacity?: number;
+  blend?: LayoutBlend;
+};
+const transitionMs = 440;
+
+export function useArchitectureLayout(scope: LayoutScope, full: LayoutScope, hidden: LayoutScope): Frame {
+  const [state, setState] = useState<Frame>();
+  const cache = useRef<{ full: LayoutScope; pair: Promise<LayoutPair>; progress?: number }>(undefined);
   useEffect(() => {
-    let current = true;
-    void layoutArchitecture(scope.graph, scope.packages).then(
-      layout => { if (current) setState({ scope, layout }); },
-      () => { if (current) setState({ scope, layout: 'failed' }); },
-    );
-    return () => { current = false; };
-  }, [scope]);
-  // Keep the last layout during live updates, but never across a visibility change.
-  if (state && state.scope.directory === scope.directory && state.scope.hideExternal === scope.hideExternal) return state;
+    // Both directions use the very same ELK routing, including when a new
+    // directory is opened with external dependencies already hidden.
+    if (cache.current?.full !== full) {
+      const pair = layoutArchitecture(full.graph, full.packages).then(shown => ({
+        shown, transition: externalTransition(shown, full.external),
+      }));
+      cache.current = { full, pair };
+    }
+    const current = cache.current;
+    let cancelled = false;
+    let frame: number | undefined;
+    void current.pair.then(({ shown, transition }) => {
+      if (cancelled) return;
+      const end = scope.hideExternal ? 0 : 1;
+      const start = current.progress ?? end;
+      const finish = () => {
+        current.progress = end;
+        setState({ scope, layout: end ? shown : transition(0).layout });
+      };
+      if (start === end || !full.external.size || typeof requestAnimationFrame !== 'function' ||
+        globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return finish();
+
+      const started = performance.now();
+      const tick = (now: number) => {
+        const elapsed = Math.max(0, now - started) / transitionMs;
+        if (elapsed >= Math.abs(end - start)) return finish();
+        current.progress = start + Math.sign(end - start) * elapsed;
+        const { layout, opacity, blend } = transition(current.progress);
+        setState({ scope: layout === shown ? full : hidden, layout, externalOpacity: opacity, blend });
+        frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    }, () => { if (!cancelled) setState({ scope, layout: 'failed' }); });
+    return () => {
+      cancelled = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [scope, full, hidden]);
+  if (state && state.scope.directory === scope.directory) return state;
   return { scope, layout: undefined };
 }

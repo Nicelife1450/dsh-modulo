@@ -37,15 +37,15 @@ kind: "package-bundle"
 
 | DSH | modulo | 兼容情况 |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.1` | 已使用 React 19 和 Node.js 24.22.3 验证 |
-| 后续 `0.3.x` 预发布版和正式版 | `0.8.1` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
+| `0.3.0-rc.1` | `0.8.6` | 已使用 React 19 和 Node.js 24.22.3 验证 |
+| 后续 `0.3.x` 预发布版和正式版 | `0.8.6` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
 | `0.2.2-rc.5` | `0.7.10` | 请使用上一版安装包 |
 
 **从 `@local/modulo` 升级**　新旧包都注册了 `modulo` 插件。请先从当前 profile 卸载旧包，再安装 `@hexperus/dsh-modulo`。已有架构图可以直接打开，`/modulo-architecture` 指令保持不变。
 
 ### 安装到指定 profile
 
-已有来源可信的 `hexperus-dsh-modulo-0.8.1.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
+已有来源可信的 `hexperus-dsh-modulo-0.8.6.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
 
 ```sh
 npm ci
@@ -53,14 +53,14 @@ npm run build
 npm pack
 ```
 
-最后一条命令会生成 `hexperus-dsh-modulo-0.8.1.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@hexperus/dsh-modulo` 误发布到 npm。
+最后一条命令会生成 `hexperus-dsh-modulo-0.8.6.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@hexperus/dsh-modulo` 误发布到 npm。
 
 **桌面端**　打开 **插件 → 添加插件**，粘贴安装包的绝对路径，安装后启用 **modulo**。更新本地版本时，先在插件详情页卸载旧版，再安装并启用新包。保留旧安装包以便回退。
 
 **Web 命令行**　如果你通过 DSH CLI 使用 `web` profile，请在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.1.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.6.tgz
 dsh --profile web --dump-config
 ```
 

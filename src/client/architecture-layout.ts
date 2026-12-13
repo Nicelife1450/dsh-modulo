@@ -8,7 +8,7 @@ type Members = NonNullable<ArchitectureModule['members']>;
 type Declaration = NonNullable<ArchitectureModule['declarations']>[number];
 type MemberGroup = (Members & { kind: 'file' }) | Declaration;
 type LayoutNode = ElkPoint & { module: ArchitectureModule; width: number; height: number };
-type LayoutEdge = ArchitectureEdge & { id: string; path: string };
+type LayoutEdge = ArchitectureEdge & { id: string; points: ElkPoint[]; path: string; routeOpacity?: number };
 
 export interface ArchitectureLayout {
   nodes: LayoutNode[];
@@ -17,7 +17,9 @@ export interface ArchitectureLayout {
   height: number;
 }
 
-const margin = 28;
+export const layoutMargin = 28;
+export const nodeSpacing = 36;
+export const layerSpacing = 48;
 const overviewPortSpacing = 14;
 export const packageTabWidth = 54;
 export const packageTabHeight = 9;
@@ -63,6 +65,7 @@ function packageAnchor(node: LayoutNode, point: ElkPoint): ElkPoint {
 }
 
 export async function layoutArchitecture(graph: ArchitectureGraph, packages: ReadonlyMap<string, string> = new Map()): Promise<ArchitectureLayout> {
+  const margin = layoutMargin;
   if (!graph.modules.length) return { nodes: [], edges: [], width: margin * 2, height: margin * 2 };
 
   const ids = new Map(graph.modules.map((module, index) => [module.id, `node-${index}`]));
@@ -84,8 +87,8 @@ export async function layoutArchitecture(graph: ArchitectureGraph, packages: Rea
       'elk.algorithm': 'layered',
       'elk.direction': 'UP',
       'elk.edgeRouting': alignColumns ? 'ORTHOGONAL' : 'POLYLINE',
-      'elk.spacing.nodeNode': '36',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '48',
+      'elk.spacing.nodeNode': String(nodeSpacing),
+      'elk.layered.spacing.nodeNodeBetweenLayers': String(layerSpacing),
       'elk.layered.spacing.edgeNodeBetweenLayers': '14',
       'elk.layered.nodePlacement.strategy': alignColumns ? 'SIMPLE' : 'NETWORK_SIMPLEX',
       ...(alignColumns ? { 'elk.separateConnectedComponents': 'false', 'elk.spacing.portPort': String(overviewPortSpacing) } : {}),
@@ -133,10 +136,13 @@ export async function layoutArchitecture(graph: ArchitectureGraph, packages: Rea
       const anchor = packageAnchor(target, endPoint);
       if (anchor !== endPoint) points.push(anchor);
     }
-    const path = points.map(({ x, y }, i) => `${i ? 'L' : 'M'} ${round(x)} ${round(y)}`).join(' ');
-    return { ...edge, id, path };
+    return { ...edge, id, points, path: routePath(points) };
   });
   return { nodes, edges, width: Math.ceil(output.width!), height: Math.ceil(output.height!) };
+}
+
+export function routePath(points: ElkPoint[]): string {
+  return points.map(({ x, y }, i) => `${i ? 'L' : 'M'} ${round(x)} ${round(y)}`).join(' ');
 }
 
 function round(value: number): number {

@@ -185,7 +185,7 @@ describe('layoutArchitecture', () => {
 
     for (const layout of [fileLayout, mixedLayout]) {
       const parallel = layout.edges.slice(0, 4);
-      expect(parallel.map(({ id, path, ...edge }) => edge)).toEqual(dependencies);
+      expect(parallel.map(({ id, path, points, ...edge }) => edge)).toEqual(dependencies);
       expect(new Set(parallel.map(edge => edge.id)).size).toBe(4);
       expect(new Set(parallel.map(edge => edge.path)).size).toBe(4);
       const targetPorts = parallel.map(edge => points(edge.path).at(-1)!.x).sort((a, b) => a - b);

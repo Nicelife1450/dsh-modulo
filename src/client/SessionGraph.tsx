@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/architecture-protocol.ts';
 import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreviewLimit,
   packageTabHeight, packageTabWidth } from './architecture-layout.ts';
 import { useArchitectureLayout } from './use-architecture-layout.ts';
-import { pascalCase, projectArchitecture, scopeBreadcrumb } from './architecture-scope.ts';
+import { diagramScale, viewportAnchor } from './architecture-transition.ts';
+import { pascalCase, projectArchitecture, scopeBreadcrumb, withoutExternal } from './architecture-scope.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 import styles from './session-graph.css';
 
@@ -126,6 +127,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ graph: ArchitectureGraph; pan: ReturnType<typeof viewportAnchor> }>(undefined);
   const viewedScope = useRef<{ directory?: string } | undefined>(undefined);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   type Interaction = {
@@ -137,14 +139,17 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const [{ zoom, selectedId, failedSource, hideExternal = false }, updateInteraction] = useReducer(
     (state: Interaction, patch: Partial<Interaction>): Interaction => ({ ...state, ...patch }), {},
   );
-  const setZoom = (zoom: Interaction['zoom']) => updateInteraction({ zoom });
+  const setZoom = (zoom: Interaction['zoom']) => {
+    anchor.current = undefined;
+    updateInteraction({ zoom });
+  };
   const select = (selectedId: string | undefined) => updateInteraction({ selectedId });
   const setFailedSource = (failedSource: Interaction['failedSource']) => updateInteraction({ failedSource });
-  const projected = useMemo(() => {
-    const scope = projectArchitecture(savedGraph, requestedDirectory, { hideExternal });
+  const full = useMemo(() => {
+    const scope = projectArchitecture(savedGraph, requestedDirectory);
     return {
       ...scope,
-      hideExternal,
+      hideExternal: false,
       graph: {
         ...scope.graph,
         modules: scope.graph.modules.map(module => ({
@@ -158,8 +163,11 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
         })),
       },
     };
-  }, [savedGraph, requestedDirectory, hideExternal]);
-  const { scope, layout } = useArchitectureLayout(projected);
+  }, [savedGraph, requestedDirectory]);
+  const hidden = useMemo(() => ({ ...withoutExternal(full), hideExternal: true }), [full]);
+  const projected = hideExternal ? hidden : full;
+  const { scope, layout, externalOpacity, blend } = useArchitectureLayout(projected, full, hidden);
+  const moving = externalOpacity !== undefined;
   const { graph } = scope;
   const externalIndices = new Map([...scope.external].map((moduleId, index) => [moduleId, index]));
   // Native hover/focus also tracks retained cards across live graph updates.
@@ -178,16 +186,19 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   useEffect(() => {
     if (selectedId !== undefined && !selected) updateInteraction({ selectedId: undefined, failedSource: undefined });
   }, [selectedId, selected]);
-  const fittedZoom = ready && viewportSize.width && viewportSize.height
-    ? Math.min(1, viewportSize.width / ready.width, viewportSize.height / ready.height) : 1;
-  const scale = zoom === 'fit' ? fittedZoom : zoom ?? Math.max(0.72, fittedZoom);
+  const scale = ready ? diagramScale(ready, viewportSize, zoom, blend) : typeof zoom === 'number' ? zoom : 1;
 
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
     const resize = () => {
       const width = element.clientWidth;
-      const height = element.clientHeight;
+      // A short plane sizes the viewport to its content. Include unused room
+      // so an expanding diagram never fits itself to the previous frame.
+      const frame = element.parentElement;
+      const limit = frame && Number.parseFloat(getComputedStyle(frame).maxHeight);
+      const spare = frame && limit ? Math.max(0, Math.floor(limit) - frame.offsetHeight) : 0;
+      const height = element.clientHeight + spare;
       setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
     };
     const observer = new ResizeObserver(resize);
@@ -204,6 +215,16 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     const top = Math.min(node.y * scale - 12, (node.y + node.height) * scale + 12 - element.clientHeight);
     element.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) });
   }, [ready, selected, scope.directory, scale, viewportSize.width]);
+
+  // Reuse the original screen positions in both directions until the user
+  // pans or zooms. A round trip then restores the original viewport.
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !ready || anchor.current?.graph !== full.graph) return;
+    const { x, y } = anchor.current.pan(ready, scale, element);
+    element.scrollLeft = x;
+    element.scrollTop = y;
+  }, [ready, scale, full.graph]);
 
   if (!graph.modules.length) return <p>{labels.noModules}</p>;
 
@@ -229,11 +250,21 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const relationships = graph.dependencies.map((edge, index) => ({ edge, index })).filter(({ edge }) => related(edge));
 
   function enterDirectory(directory: string): void {
+    anchor.current = undefined;
     onDirectoryChange(directory === savedGraph.sourceRoot ? undefined : directory);
     select(undefined);
     setFailedSource(undefined);
     viewport.current?.scrollTo({ left: 0, top: 0 });
     viewport.current?.focus({ preventScroll: true });
+  }
+
+  function toggleExternal() {
+    const element = viewport.current;
+    if (element && ready && anchor.current?.graph !== full.graph) {
+      anchor.current = { graph: full.graph, pan: viewportAnchor(ready, full.external, selectedId, scale, element) };
+    }
+    updateInteraction({ hideExternal: !hideExternal,
+      ...(selectedOutside ? { selectedId: undefined, failedSource: undefined } : {}) });
   }
 
   function showSource(moduleId: string, path: string): void {
@@ -300,11 +331,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
           })}</ol>
         </nav>}
         {projected.hasExternal && <button type="button" className="modulo-toggle-external" data-hidden={hideExternal}
-          aria-label={hideExternal ? labels.showExternal : labels.hideExternal} onClick={() => {
-            updateInteraction({ hideExternal: !hideExternal });
-            viewedScope.current = undefined;
-            viewport.current?.scrollTo({ left: 0, top: 0 });
-          }}>
+          aria-label={hideExternal ? labels.showExternal : labels.hideExternal} onClick={toggleExternal}>
           <Icon name={hideExternal ? 'eye' : 'eyeOff'} />
         </button>}
         <div className="modulo-uml-zoom">
@@ -321,9 +348,13 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       {/* Keep the natural height independent of fit. Otherwise a diagram that
           shrank with the composer could never grow again when it collapses. */}
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}
+        onWheel={() => { anchor.current = undefined; }} onPointerDown={() => { anchor.current = undefined; }}
         style={{ flexBasis: ready && Math.ceil(ready.height * Math.max(1, scale)) }}>
         {ready ? <div className="modulo-uml-plane" style={{ width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) }}>
-          <div className="modulo-uml-board" style={{ width: ready.width, height: ready.height, transform: `scale(${scale})` }}>
+          <div className="modulo-uml-board" data-moving={moving} style={{
+            width: ready.width, height: ready.height, transform: `scale(${scale})`,
+            ...moving && { '--modulo-reveal': externalOpacity },
+          }}>
             <svg className="modulo-uml-wires" width={ready.width} height={ready.height} aria-hidden="true" focusable="false">
               <defs>{relations.flatMap(kind => [false, true].map(active => <EdgeMarker
                 key={marker(kind, active)} id={marker(kind, active)} active={active} triangle={hasTriangle(kind)} />))}</defs>
@@ -332,6 +363,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                 const active = related(edge);
                 const outside = scope.external.has(edge.from) ? edge.from : scope.external.has(edge.to) ? edge.to : undefined;
                 return <path key={edge.id} d={edge.path} data-kind={kind} data-active={active}
+                  style={edge.routeOpacity === undefined ? undefined : { opacity: edge.routeOpacity, transition: 'none' }}
                   data-external-index={outside === undefined ? undefined : externalIndices.get(outside)}
                   markerEnd={`url(#${marker(kind, active)})`} />;
               })}
@@ -347,6 +379,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               const remainingGroups = groups.length - groupPreviewLimit;
               return <button key={module.id} type="button"
                 className="modulo-uml-node" data-package={packagePath !== undefined} data-external={outside}
+                disabled={outside && (moving || hideExternal)}
                 data-external-index={externalIndices.get(module.id)}
                 title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
                 aria-description={packagePath ? labels.package : undefined} aria-controls={selected ? detailId : undefined}

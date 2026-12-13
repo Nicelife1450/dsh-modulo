@@ -162,6 +162,14 @@
 }
 .modulo-uml-node[data-external='true'] { opacity: 0.32; }
 .modulo-uml-node[data-external='true']:is(:hover, :focus-visible, [aria-pressed='true']) { opacity: 1; }
+.modulo-uml-board[data-moving='true'] > .modulo-uml-node { z-index: 2; }
+.modulo-uml-board[data-moving='true'] > .modulo-uml-node[aria-pressed='true'] { z-index: 3; }
+.modulo-uml-board[data-moving='true'] > .modulo-uml-node[data-external-index],
+.modulo-uml-board[data-moving='true'] > .modulo-uml-wires > path[data-external-index] {
+  filter: opacity(var(--modulo-reveal));
+  pointer-events: none;
+  transition: none;
+}
 .modulo-uml-node[data-package='false']::after {
   position: absolute;
   inset: 0;

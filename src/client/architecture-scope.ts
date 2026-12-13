@@ -3,6 +3,18 @@ import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 type Module = ArchitectureGraph['modules'][number];
 type Dependency = ArchitectureGraph['dependencies'][number];
 
+export function withoutExternal<T extends { graph: ArchitectureGraph; external: ReadonlySet<string> }>(scope: T) {
+  const { graph, external } = scope;
+  return {
+    ...scope, external: new Set<string>(),
+    graph: {
+      ...graph,
+      modules: graph.modules.filter(module => !external.has(module.id)),
+      dependencies: graph.dependencies.filter(edge => !external.has(edge.from) && !external.has(edge.to)),
+    },
+  };
+}
+
 export function pascalCase(value: string): string {
   return value.split(/[\s_./-]+/u).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('') || value;
 }
@@ -20,9 +32,8 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
   graph = { ...graph, modules: graph.modules.filter(module => connected.has(module.id)) };
   const packages = new Map<string, string>();
   const external = new Set<string>();
-  let hasExternal = false;
   const root = graph.sourceRoot;
-  if (root === undefined) return { graph, directory: undefined, packages, external, hasExternal };
+  if (root === undefined) return { graph, directory: undefined, packages, external, hasExternal: false };
 
   const requested = requestedDirectory !== undefined && relativeTo(requestedDirectory, root) !== undefined &&
     graph.modules.some(module => relativeTo(module.sourcePaths[0]!, requestedDirectory) !== undefined);
@@ -55,9 +66,6 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
   function exposeExternal(id: string): string | undefined {
     const file = files.get(id);
     if (file === undefined) return undefined;
-    // Keep the toggle available even when every boundary edge is filtered out.
-    hasExternal = true;
-    if (hideExternal) return undefined;
     visible.set(id, file);
     external.add(id);
     return id;
@@ -82,7 +90,8 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
     }
   }
 
-  return { graph: { modules: [...visible.values()], dependencies }, directory, packages, external, hasExternal };
+  const scope = { graph: { modules: [...visible.values()], dependencies }, directory, packages, external, hasExternal: external.size > 0 };
+  return hideExternal ? withoutExternal(scope) : scope;
 }
 
 export function scopeBreadcrumb(root: string, directory: string): string[] {

@@ -37,15 +37,15 @@ Use a project conversation with a configured model, source access and permission
 
 | DSH | modulo | Compatibility |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.1` | Tested with React 19 and Node.js 24.22.3 |
-| Later `0.3.x` releases and prereleases | `0.8.1` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
+| `0.3.0-rc.1` | `0.8.6` | Tested with React 19 and Node.js 24.22.3 |
+| Later `0.3.x` releases and prereleases | `0.8.6` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
 | `0.2.2-rc.5` | `0.7.10` | Use the previous build |
 
 **Upgrading from `@local/modulo`** — Remove the old package from the same profile before installing `@hexperus/dsh-modulo`. Both register the `modulo` plugin. Your saved diagrams and the `/modulo-architecture` command stay the same.
 
 ### Install into a profile
 
-If you already have a trusted `hexperus-dsh-modulo-0.8.1.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
+If you already have a trusted `hexperus-dsh-modulo-0.8.6.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
 
 ```sh
 npm ci
@@ -53,14 +53,14 @@ npm run build
 npm pack
 ```
 
-The last command creates `hexperus-dsh-modulo-0.8.1.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@hexperus/dsh-modulo` to npm.
+The last command creates `hexperus-dsh-modulo-0.8.6.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@hexperus/dsh-modulo` to npm.
 
 **Desktop.** Open **Plugins → Add plugin**, paste the absolute path to the tarball, install it and enable **modulo**. To update a local build, uninstall the old copy from its plugin page, then install and enable the new tarball. Keep the previous tarball for rollback.
 
 **Web CLI.** If you run the `web` profile with the DSH CLI, run these commands from the directory containing the tarball.
 
 ```sh
-dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.1.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.6.tgz
 dsh --profile web --dump-config
 ```
 

@@ -27,6 +27,7 @@ vi.mock('react', async importOriginal => {
     useId: () => 'graph-test',
     useRef: (initial: unknown) => ({ current: initial }),
     useEffect: (effect: () => void) => { hooks.effects.push(effect); },
+    useLayoutEffect: (effect: () => void) => { hooks.effects.push(effect); },
     useMemo: <T,>(calculate: () => T) => calculate(),
     useState: () => [hooks.viewportSize, (update: (value: typeof hooks.viewportSize) => typeof hooks.viewportSize) => {
       hooks.viewportSize = update(hooks.viewportSize);
