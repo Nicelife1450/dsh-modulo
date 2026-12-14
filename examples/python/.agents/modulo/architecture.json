@@ -1,5 +1,5 @@
 {
-  "revision": 1,
+  "revision": 2,
   "graph": {
     "sourceRoot": "reporting",
     "modules": [
@@ -95,6 +95,60 @@
             ]
           }
         ]
+      },
+      {
+        "id": "email-draft",
+        "name": "EmailDraft",
+        "responsibility": "Previews a receipt email and its CSV attachment without sending it.",
+        "sourcePaths": [
+          "reporting/delivery/email_draft.py"
+        ],
+        "declarations": [
+          {
+            "name": "EmailDraft",
+            "kind": "class",
+            "attributes": [
+              "+ recipient",
+              "+ receipt"
+            ],
+            "operations": [
+              "+ preview()"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "order-csv",
+        "name": "OrderCsv",
+        "responsibility": "Exports the order on a receipt as a named CSV attachment.",
+        "sourcePaths": [
+          "reporting/delivery/attachments/order_csv.py"
+        ],
+        "members": {
+          "attributes": [],
+          "operations": [
+            "+ orderCsv(receipt)"
+          ]
+        }
+      },
+      {
+        "id": "attachment",
+        "name": "Attachment",
+        "responsibility": "Holds the filename and text content of an attachment.",
+        "sourcePaths": [
+          "reporting/delivery/attachments/attachment.py"
+        ],
+        "declarations": [
+          {
+            "name": "Attachment",
+            "kind": "class",
+            "attributes": [
+              "+ filename",
+              "+ content"
+            ],
+            "operations": []
+          }
+        ]
       }
     ],
     "dependencies": [
@@ -141,6 +195,58 @@
         "evidence": {
           "line": 8,
           "text": "class CsvExporter(Exporter[Order]):"
+        }
+      },
+      {
+        "from": "email-draft",
+        "to": "receipt",
+        "kind": "association",
+        "fromDeclaration": "EmailDraft",
+        "toDeclaration": "Receipt",
+        "member": "receipt",
+        "evidence": {
+          "line": 10,
+          "text": "receipt: Receipt"
+        }
+      },
+      {
+        "from": "email-draft",
+        "to": "order-csv",
+        "kind": "dependency",
+        "fromDeclaration": "EmailDraft",
+        "evidence": {
+          "line": 13,
+          "text": "attachment = order_csv(self.receipt)"
+        }
+      },
+      {
+        "from": "order-csv",
+        "to": "receipt",
+        "kind": "dependency",
+        "toDeclaration": "Receipt",
+        "evidence": {
+          "line": 6,
+          "text": "def order_csv(receipt: Receipt) -> Attachment:"
+        }
+      },
+      {
+        "from": "order-csv",
+        "to": "csv-exporter",
+        "kind": "dependency",
+        "toDeclaration": "CsvExporter",
+        "evidence": {
+          "line": 8,
+          "text": "content = CsvExporter().export(order)"
+        }
+      },
+      {
+        "from": "order-csv",
+        "to": "attachment",
+        "kind": "dependency",
+        "toDeclaration": "Attachment",
+        "evidence": {
+          "line": 9,
+          "text": "return Attachment(f\"order-{order.number}.csv\", content)"
         }
       }
     ]

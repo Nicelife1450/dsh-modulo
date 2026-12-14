@@ -1,6 +1,30 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { projectArchitecture } from '../../src/client/architecture-scope.ts';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
+
+test('the Python demo mixes packages and files at two levels and keeps its internal links when filtered', async () => {
+  const url = new URL('../../examples/python/.agents/modulo/architecture.json', import.meta.url);
+  const { graph }: { graph: ArchitectureGraph } = JSON.parse(await readFile(url, 'utf8'));
+  const root = projectArchitecture(graph);
+  const delivery = 'package:reporting/delivery';
+  const attachments = 'package:reporting/delivery/attachments';
+  expect(root.packages.get(delivery)).toBe('reporting/delivery');
+  expect(root.graph.modules.map(m => m.name).sort()).toEqual([
+    'CsvExporter', 'Delivery', 'Document', 'Exporter', 'Order', 'Receipt',
+  ]);
+  expect(root.graph.dependencies.filter(edge => edge.from === delivery)).toEqual([
+    { from: delivery, to: 'receipt' }, { from: delivery, to: 'csv-exporter' },
+  ]);
+  const nested = projectArchitecture(graph, root.packages.get(delivery), { hideExternal: true });
+  expect(nested.graph.modules.map(m => m.id)).toEqual(['email-draft', attachments]);
+  expect(nested.graph.dependencies).toEqual([{ from: 'email-draft', to: attachments }]);
+  const folder = nested.packages.get(attachments);
+  expect(projectArchitecture(graph, folder).external).toEqual(new Set(['email-draft', 'receipt', 'csv-exporter']));
+  const local = projectArchitecture(graph, folder, { hideExternal: true });
+  expect(local.graph.modules.map(m => m.id).sort()).toEqual(['attachment', 'order-csv']);
+  expect(local.graph.dependencies).toMatchObject([{ from: 'order-csv', to: 'attachment' }]);
+});
 
 const graph: ArchitectureGraph = {
   sourceRoot: 'src',

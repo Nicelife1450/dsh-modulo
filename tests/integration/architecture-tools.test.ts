@@ -87,7 +87,7 @@ test('the Python demo documents every relationship kind with verifiable source e
   const demo = new URL('../../examples/python/', import.meta.url);
   const saved = JSON.parse(await readFile(new URL(graphPath, demo), 'utf8'));
   const { graph: example } = projectArchitectureSchema.parse(saved);
-  expect(example.dependencies.map(edge => edge.kind).sort()).toEqual([...umlRelationshipKinds].sort());
+  expect(new Set(example.dependencies.map(edge => edge.kind))).toEqual(new Set(umlRelationshipKinds));
   expect(example.dependencies.every(edge => edge.evidence)).toBe(true);
 
   await withHost(async ctx => {
@@ -95,7 +95,7 @@ test('the Python demo documents every relationship kind with verifiable source e
     await cp(new URL('reporting/', demo), join(project, 'reporting'), { recursive: true });
     const agent = await createTestAgent(ctx, project);
     await expect(call(ctx, agent, 'modulo_set_architecture', { graph: example })).resolves.toMatchObject({
-      isError: false, value: { moduleCount: 5, dependencyCount: 4 },
+      isError: false, value: { moduleCount: 8, dependencyCount: 9 },
     });
   });
 });

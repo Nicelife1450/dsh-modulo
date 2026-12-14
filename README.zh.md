@@ -15,7 +15,7 @@ kind: "package-bundle"
 
 **怎么开始？** [安装并启用 Modulo](#use-this-package) 后，在项目对话中发送 `/modulo-architecture`。等 Agent 保存好架构图，打开对话旁的 **modulo** 标签即可查看。
 
-![modulo 中的 Python 示例。Receipt 继承 Document 并持有 Order，CsvExporter 实现 Exporter 协议并接收 Order 参数。](docs/modulo-architecture.jpg)
+![Modulo 中的 reporting 目录包含五个 Python 文件和一个 Delivery 子目录。Delivery 使用 Receipt 和 CsvExporter，两者都指向选中的 Order。](docs/modulo-architecture.jpg)
 
 *[Python 示例](#python-demo) 中的蓝色实线表示 `Receipt` 把订单保存在字段里，蓝色虚线表示 `CsvExporter` 只在导出时使用订单。*
 
@@ -37,15 +37,15 @@ kind: "package-bundle"
 
 | DSH | modulo | 兼容情况 |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.6` | 已使用 React 19 和 Node.js 24.22.3 验证 |
-| 后续 `0.3.x` 预发布版和正式版 | `0.8.6` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
+| `0.3.0-rc.1` | `0.8.7` | 已使用 React 19 和 Node.js 24.22.3 验证 |
+| 后续 `0.3.x` 预发布版和正式版 | `0.8.7` | 清单声明 `^0.3.0-rc.1`，目前仅实测了 `0.3.0-rc.1` |
 | `0.2.2-rc.5` | `0.7.10` | 请使用上一版安装包 |
 
 **从 `@local/modulo` 升级**　新旧包都注册了 `modulo` 插件。请先从当前 profile 卸载旧包，再安装 `@hexperus/dsh-modulo`。已有架构图可以直接打开，`/modulo-architecture` 指令保持不变。
 
 ### 安装到指定 profile
 
-已有来源可信的 `hexperus-dsh-modulo-0.8.6.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
+已有来源可信的 `hexperus-dsh-modulo-0.8.7.tgz` 时，可以跳过构建。自行打包时，建议使用 **Node.js 24.22.3** 和 npm，在仓库根目录执行以下命令。支持的 Node.js 范围与 DSH 一致（`^24.22.3 || >=26.13.1`）。
 
 ```sh
 npm ci
@@ -53,14 +53,14 @@ npm run build
 npm pack
 ```
 
-最后一条命令会生成 `hexperus-dsh-modulo-0.8.6.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@hexperus/dsh-modulo` 误发布到 npm。
+最后一条命令会生成 `hexperus-dsh-modulo-0.8.7.tgz`。请用这个文件安装。当前仓库不跟踪 `dist/`，也没有在 Git 安装时自动构建的 `prepare` 脚本。清单设置了 `private: true`，防止将 `@hexperus/dsh-modulo` 误发布到 npm。
 
 **桌面端**　打开 **插件 → 添加插件**，粘贴安装包的绝对路径，安装后启用 **modulo**。更新本地版本时，先在插件详情页卸载旧版，再安装并启用新包。保留旧安装包以便回退。
 
 **Web 命令行**　如果你通过 DSH CLI 使用 `web` profile，请在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.6.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.7.tgz
 dsh --profile web --dump-config
 ```
 
@@ -89,7 +89,11 @@ dsh plugin --profile web remove @hexperus/dsh-modulo
 <a id="python-demo"></a>
 ### 体验 Python 示例
 
-在 DSH 中将 `examples/python` 设为工作目录，打开 **modulo** 标签，选中 **Order** 即可复现上图。[预存的架构图](examples/python/.agents/modulo/architecture.json) 展示了 `reporting/` 下的五个文件，无须向 Agent 发送指令。
+在 DSH 中将 `examples/python` 设为工作目录，打开 **modulo** 标签即可浏览[预存的架构图](examples/python/.agents/modulo/architecture.json)，无须向 Agent 发送指令。
+
+1. 在 `reporting/` 总览中选中 **Order** 即可复现上图。这里有五个文件和一个 **Delivery** 子目录。
+2. 双击 **Delivery**，可以看到 [EmailDraft](examples/python/reporting/delivery/email_draft.py) 文件和 **Attachments** 子目录。点击眼睛图标隐藏两个包外文件，图中会保留 **EmailDraft** 指向 **Attachments** 的连线。
+3. 进入 **Attachments**，查看 [OrderCsv](examples/python/reporting/delivery/attachments/order_csv.py) 如何生成 [Attachment](examples/python/reporting/delivery/attachments/attachment.py)。显示包外依赖后，可以沿着连线找到生成 CSV 的导出器和请求附件的邮件草稿。
 
 | 关系 | 线型与箭头 | 示例源码 |
 | --- | --- | --- |
@@ -98,7 +102,7 @@ dsh plugin --profile web remove @hexperus/dsh-modulo
 | 依赖 | 虚线，开放箭头 | [`CsvExporter.export()` 接收 `Order` 参数](examples/python/reporting/csv_exporter.py#L9) |
 | 实现 | 虚线，空心三角 | [`CsvExporter` 实现 `Exporter` 协议](examples/python/reporting/csv_exporter.py#L8) |
 
-在仓库根目录运行[示例脚本](examples/python/demo.py)，即可看到同一笔订单的收据和 CSV 数据。脚本只用到了 Python 标准库。
+在仓库根目录运行[示例脚本](examples/python/demo.py)，即可在终端预览收据邮件和 CSV 附件。脚本只用 Python 标准库，不会发送邮件。
 
 ```sh
 python3 examples/python/demo.py

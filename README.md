@@ -15,7 +15,7 @@ English | [中文](README.zh.md)
 
 **How do I get started?** [Install and enable Modulo](#use-this-package), then send `/modulo-architecture` in your project chat. Once the agent saves the diagram, open the **modulo** tab beside the chat.
 
-![Python example in Modulo. Receipt inherits Document and holds an Order. CsvExporter implements Exporter and takes an Order as input.](docs/modulo-architecture.jpg)
+![The reporting directory in Modulo contains five Python files and a Delivery package. Delivery uses Receipt and CsvExporter, which both point to the selected Order.](docs/modulo-architecture.jpg)
 
 *In the [Python demo](#python-demo), the solid blue arrow shows that `Receipt` stores the order. The dashed blue arrow shows that `CsvExporter` only uses it during export.*
 
@@ -37,15 +37,15 @@ Use a project conversation with a configured model, source access and permission
 
 | DSH | modulo | Compatibility |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.8.6` | Tested with React 19 and Node.js 24.22.3 |
-| Later `0.3.x` releases and prereleases | `0.8.6` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
+| `0.3.0-rc.1` | `0.8.7` | Tested with React 19 and Node.js 24.22.3 |
+| Later `0.3.x` releases and prereleases | `0.8.7` | The manifest accepts `^0.3.0-rc.1`. Only `0.3.0-rc.1` has been tested so far. |
 | `0.2.2-rc.5` | `0.7.10` | Use the previous build |
 
 **Upgrading from `@local/modulo`** — Remove the old package from the same profile before installing `@hexperus/dsh-modulo`. Both register the `modulo` plugin. Your saved diagrams and the `/modulo-architecture` command stay the same.
 
 ### Install into a profile
 
-If you already have a trusted `hexperus-dsh-modulo-0.8.6.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
+If you already have a trusted `hexperus-dsh-modulo-0.8.7.tgz`, skip the build. Otherwise, use **Node.js 24.22.3** and npm in the repository root. The Node.js range matches DSH (`^24.22.3 || >=26.13.1`).
 
 ```sh
 npm ci
@@ -53,14 +53,14 @@ npm run build
 npm pack
 ```
 
-The last command creates `hexperus-dsh-modulo-0.8.6.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@hexperus/dsh-modulo` to npm.
+The last command creates `hexperus-dsh-modulo-0.8.7.tgz`. Install this tarball. The Git checkout omits `dist/` and has no `prepare` script to build it during installation. The manifest sets `private: true` to prevent publishing `@hexperus/dsh-modulo` to npm.
 
 **Desktop.** Open **Plugins → Add plugin**, paste the absolute path to the tarball, install it and enable **modulo**. To update a local build, uninstall the old copy from its plugin page, then install and enable the new tarball. Keep the previous tarball for rollback.
 
 **Web CLI.** If you run the `web` profile with the DSH CLI, run these commands from the directory containing the tarball.
 
 ```sh
-dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.6.tgz
+dsh plugin --profile web add ./hexperus-dsh-modulo-0.8.7.tgz
 dsh --profile web --dump-config
 ```
 
@@ -89,7 +89,11 @@ Use the eye icon to hide or show external dependencies.
 <a id="python-demo"></a>
 ### Try the Python demo
 
-Open `examples/python` as the working directory in DSH, open **modulo** and select **Order** to reproduce the screenshot. The [saved diagram](examples/python/.agents/modulo/architecture.json) covers the five files in `reporting/`. You can explore it without sending a command to the agent.
+Open `examples/python` as the working directory in DSH and switch to **modulo**. The [saved diagram](examples/python/.agents/modulo/architecture.json) is ready to explore without sending a command to the agent.
+
+1. Select **Order** in `reporting/` to reproduce the screenshot. The overview shows five files and the **Delivery** subdirectory.
+2. Double-click **Delivery** to see [EmailDraft](examples/python/reporting/delivery/email_draft.py) and the **Attachments** subdirectory. The eye button hides the two files outside this package, leaving the link from **EmailDraft** to **Attachments**.
+3. Open **Attachments** to see how [OrderCsv](examples/python/reporting/delivery/attachments/order_csv.py) builds an [Attachment](examples/python/reporting/delivery/attachments/attachment.py). Show external dependencies to trace the CSV back to its exporter and the email draft that requests it.
 
 | Relationship | Line and arrowhead | Source in the demo |
 | --- | --- | --- |
@@ -98,7 +102,7 @@ Open `examples/python` as the working directory in DSH, open **modulo** and sele
 | Dependency | Dashed, open arrow | [`CsvExporter.export()` takes an `Order` argument](examples/python/reporting/csv_exporter.py#L9) |
 | Realization | Dashed, hollow triangle | [`CsvExporter` implements the `Exporter` protocol](examples/python/reporting/csv_exporter.py#L8) |
 
-Run the [demo script](examples/python/demo.py) from the repository root to print a receipt and a CSV row for the same order. It uses only the Python standard library.
+Run the [demo script](examples/python/demo.py) from the repository root to preview a receipt email and its CSV attachment in the terminal. It uses only the Python standard library and sends no email.
 
 ```sh
 python3 examples/python/demo.py

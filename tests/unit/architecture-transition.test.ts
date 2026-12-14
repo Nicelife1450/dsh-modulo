@@ -144,12 +144,66 @@ test('fills the middle slot and sends a through-wire around the opposite side of
   expect(frame(1).layout).toBe(shown);
 });
 
-test('groups terminal siblings after removing an external dependency but keeps a shared dependency higher', () => {
+// A vertical chain whose callers also link to its top dependency. The
+// nearest long link passes on one side, the others pass on the opposite side.
+function fan(count: number, mirror: boolean) {
+  const x = (value: number) => mirror ? 440 - value : value;
+  const card = (id: string, row: number, left = 170) => ({
+    module: { id, name: id, responsibility: id, sourcePaths: [] },
+    x: x(left + 50) - 50, y: 28 + 140 * row, width: 100, height: 60,
+  });
+  const nodes = Array.from({ length: count + 2 }, (_, i) => card(String(i), i));
+  nodes.push(card('outside', 1, 28));
+  const link = (row: number, target: number, lane?: number) => {
+    const from = nodes[row]!, to = nodes[target]!;
+    const sign = row === 2 ? 1 : -1;
+    const points = lane === undefined ? [
+      { x: x(220 - sign * 15), y: from.y }, { x: x(220), y: to.y + 60 },
+    ] : [
+      { x: x(220 + sign * 15), y: from.y }, { x: x(lane), y: from.y - 50 },
+      { x: x(lane), y: to.y + 110 }, { x: x(220 + sign * (row - 1) * 8), y: to.y + 60 },
+    ];
+    return { id: row + '-' + target, from: from.module.id, to: to.module.id, points, path: routePath(points) };
+  };
+  const edges = [link(1, 0)];
+  for (let row = count + 1; row >= 2; row--) {
+    edges.push(link(row, row - 1), link(row, 0, row === 2 ? 290 : 170 - 12 * (row - 2)));
+  }
+  return { nodes, edges, width: 440, height: 116 + 140 * (count + 1) };
+}
+
+test.each([2, 3, 4])('keeps %i long links separated across rows and under reflection', count => {
+  for (const mirror of [false, true]) {
+    for (const reverse of [false, true]) {
+      const shown = fan(count, mirror);
+      if (reverse) shown.edges.reverse();
+      const frame = externalTransition(shown, new Set(['outside']));
+      const hidden = frame(0).layout;
+      const first = hidden.nodes[1]!;
+      const lanes = new Set<number>();
+      for (const edge of hidden.edges.filter(e => e.to === '0' && e.from !== '1')) {
+        const last = hidden.nodes[Number(edge.from) - 1]!;
+        const xs = edge.points.filter(p => p.y >= first.y && p.y <= last.y + last.height).map(p => p.x);
+        expect(new Set(xs).size).toBe(1);
+        const x = xs[0]!;
+        if ((edge.from === '2') !== mirror) expect(x).toBeGreaterThan(first.x + first.width);
+        else expect(x).toBeLessThan(first.x);
+        lanes.add(x);
+      }
+      expect(lanes.size).toBe(count);
+      expect(frame(0.36).layout.edges.every(edge => edge.routeOpacity === undefined)).toBe(true);
+      expect(frame(1).layout).toBe(shown);
+    }
+  }
+});
+
+// At y=215, regrouping the scope module leaves an empty intermediate row.
+test.each([150, 215])('groups terminal siblings with scope at y=%i and keeps the shared dependency higher', scopeY => {
   const card = (id: string, x: number, y: number, height = 60) => ({
     module: { id, name: id, responsibility: id, sourcePaths: [] }, x, y, width: 100, height,
   });
   const nodes = [
-    card('external', 28, 28), card('layout', 28, 150), card('scope', 210, 150),
+    card('external', 28, 28), card('layout', 28, 150), card('scope', 210, scopeY),
     card('hook', 28, 280), card('style', 164, 300, 40), card('view', 28, 410),
   ];
   const link = (from: string, to: string, ...coords: [number, number][]) => {
@@ -157,17 +211,20 @@ test('groups terminal siblings after removing an external dependency but keeps a
     return { from, to, id: from + to, points, path: routePath(points) };
   };
   const edges = [
-    link('scope', 'external', [260, 150], [78, 88]),
+    link('scope', 'external', [260, scopeY], [78, 88]),
     link('hook', 'layout', [60, 280], [60, 210]),
     link('view', 'hook', [48, 410], [78, 340]),
     link('view', 'layout', [68, 410], [146, 340], [146, 280], [96, 210]),
     link('view', 'style', [88, 410], [214, 340]),
-    link('view', 'scope', [108, 410], [280, 340], [280, 280], [260, 210]),
+    link('view', 'scope', [108, 410], [280, 340], [280, 280], [260, scopeY + 60]),
   ];
   const shown = { nodes, edges, width: 338, height: 498 };
   const frame = externalTransition(shown, new Set(['external']));
   const hidden = frame(0).layout;
   const [layout, scope, hook, style] = hidden.nodes;
+  for (const edge of hidden.edges) {
+    expect(edge.points.every(p => p.x >= 0 && p.x <= hidden.width && p.y >= 0 && p.y <= hidden.height)).toBe(true);
+  }
   expect(scope!.y + scope!.height / 2).toBeCloseTo(style!.y + style!.height / 2);
   expect(scope!.x).toBeGreaterThan(style!.x + style!.width);
   expect(layout!.y + layout!.height).toBeLessThan(hook!.y);

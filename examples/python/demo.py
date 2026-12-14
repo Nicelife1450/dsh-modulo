@@ -1,19 +1,16 @@
-"""Print a receipt and export the same order as CSV."""
+"""Preview an email with a receipt and a CSV attachment, entirely offline."""
 
 from decimal import Decimal
 
-from reporting.csv_exporter import CsvExporter
-from reporting.exporter import Exporter
+from reporting.delivery.email_draft import EmailDraft
 from reporting.order import Order
 from reporting.receipt import Receipt
 
 
 def main() -> None:
     receipt = Receipt(Order("A-1042", Decimal("42.50")))
-    exporter: Exporter[Order] = CsvExporter()
-    print(receipt.render())
-    print()
-    print(exporter.export(receipt.order), end="")
+    draft = EmailDraft("buyer@example.com", receipt)
+    print(draft.preview(), end="")
 
 
 if __name__ == "__main__":

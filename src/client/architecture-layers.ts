@@ -7,7 +7,7 @@ type Band = { top: number; bottom: number; dy: number; nodes: Card[] };
 type Layer = { width: number; left: number; preferred: number; cards: Slot[]; links: Link[] };
 type Slot = { card: Card; row: number; center: number; above: Wire[]; below: Wire[] };
 type Link = { local: number; neighbor: Layer; remote: number };
-type Wire = { top: Slot; bottom: Slot; xs: number[]; tabPort?: number };
+type Wire = { top: Slot; bottom: Slot; xs: number[]; guide: number[]; lanes: Lane[]; tabPort?: number };
 const laneSpacing = 12;
 
 // After removing external links, terminal dependencies of the same callers
@@ -109,26 +109,120 @@ function align(layers: Layer[], bands: Band[], width: number, originalWidth: num
   for (const [i, layer] of layers.entries()) layer.left = best.positions[i]!;
 }
 
-// Long wires can change sides when the intervening row packs into a
-// former route. Assign them to the closest open gap in left-to-right order.
-function bypass(layer: Layer, wires: Wire[], row: number) {
-  if (!wires.length || !layer.cards.length) return;
+type Lane = { x: number; left: number; right: number; before?: Lane; after?: Lane };
+type Lanes = Map<Wire, Lane>;
+type Plan = { lanes: Lanes; previous?: Plan; crossings: number; span: number };
+
+// Removing cards can put a surviving card in the path of a long wire.
+// Compare gaps in the compact layout with the original left-to-right order
+// of wires and cards. Keep enough room to straighten adjacent rows later.
+function bypass(layer: Layer, wires: Wire[], row: number, original: boolean): Lanes {
+  const lanes: Lanes = new Map();
+  if (!layer.cards.length) {
+    for (const wire of wires) lanes.set(wire, { x: wire.xs[row - wire.top.row]!, left: -Infinity, right: Infinity });
+    return lanes;
+  }
   const gaps = Array.from({ length: layer.cards.length + 1 }, () => [] as Wire[]);
-  const desired = (wire: Wire) => wire.xs[row - wire.top.row]!;
-  for (const wire of wires.sort((a, b) => desired(a) - desired(b))) {
-    const i = layer.cards.findIndex(slot => slot.center + layer.left > desired(wire));
+  const desired = (wire: Wire) => (original ? wire.guide : wire.xs)[row - wire.top.row]!;
+  const center = (slot: Slot) => original ? slot.card.x + slot.card.width / 2 : layer.left + slot.center;
+  for (const wire of [...wires].sort((a, b) => desired(a) - desired(b))) {
+    const i = layer.cards.findIndex(slot => center(slot) > desired(wire));
     gaps[i < 0 ? layer.cards.length : i]!.push(wire);
   }
   for (const [i, group] of gaps.entries()) {
     const before = layer.cards[i - 1], after = layer.cards[i];
-    const left = before ? before.center + before.card.width / 2 : 0;
-    const right = after ? after.center - after.card.width / 2 : layer.width;
+    const left = before ? layer.left + before.center + before.card.width / 2 : -Infinity;
+    const right = after ? layer.left + after.center - after.card.width / 2 : Infinity;
+    const step = before && after ? (right - left) / (group.length + 1) : laneSpacing;
+    const clearance = Math.min(step, laneSpacing);
+    let previous: Lane | undefined;
     for (const [j, wire] of group.entries()) {
-      const x = !before ? right - (group.length - j) * laneSpacing : !after ? left + (j + 1) * laneSpacing
-        : left + (right - left) * (j + 1) / (group.length + 1);
-      wire.xs[row - wire.top.row] = layer.left + x;
+      const x = before ? left + step * (j + 1) : right - step * (group.length - j);
+      const lane: Lane = { x, left: left + clearance, right: right - clearance, before: previous };
+      if (previous) previous.after = lane;
+      lanes.set(wire, lane);
+      previous = lane;
     }
   }
+  return lanes;
+}
+
+// Straight segments cross between two rows exactly when their order
+// reverses. Ties at a shared card are resolved later by sorting its ports.
+function extendPlan(previous: Plan, lanes: Lanes, incoming: Wire[]): Plan {
+  let { crossings, span } = previous;
+  const links = incoming.map(wire => {
+    const a = previous.lanes.get(wire)?.x ?? wire.xs[0]!;
+    const b = lanes.get(wire)?.x ?? wire.xs.at(-1)!;
+    if (a !== b) span += Math.abs(a - b) + laneSpacing;
+    return { a, b };
+  });
+  links.sort((u, v) => u.a - v.a || u.b - v.b);
+  for (let i = 1; i < links.length; i++) {
+    const link = links[i]!;
+    let j = i;
+    while (j && links[j - 1]!.b > link.b) {
+      links[j] = links[j - 1]!;
+      j--;
+    }
+    links[j] = link;
+    crossings += i - j;
+  }
+  return { lanes, previous, crossings, span };
+}
+
+// Each choice affects only the gaps immediately above and below this row.
+// Retain the best prefix for each choice, then trace back from the last row.
+function chooseLanes(layers: Layer[], through: Wire[][], width: number) {
+  let plans: Plan[] = [{ lanes: new Map(), crossings: 0, span: 0 }];
+  let direct = plans[0]!;
+  // Charge a board-width per crossing, so an unlimited detour never wins
+  // just to remove one intersection. Keep the direct plan as a fallback.
+  for (const [row, layer] of layers.entries()) {
+    const wires = through[row]!;
+    const incoming = wires.concat(...layer.cards.map(slot => slot.above));
+    const choices = [bypass(layer, wires, row, false)];
+    if (wires.length && layer.cards.length && wires.every(wire => wire.guide[row - wire.top.row] !== undefined)) {
+      choices.push(bypass(layer, wires, row, true));
+    }
+    direct = extendPlan(direct, choices[0]!, incoming);
+    plans = choices.map(lanes => plans.map(prev => extendPlan(prev, lanes, incoming)).sort((a, b) =>
+      (a.crossings - b.crossings) * width + a.span - b.span)[0]!);
+  }
+  // The last row has no passing wires and therefore only one choice.
+  let plan = plans[0]!.crossings > direct.crossings ? direct : plans[0]!;
+  for (let row = layers.length - 1; row > 0; row--) {
+    for (const [wire, lane] of plan.lanes) wire.lanes[row - wire.top.row] = lane;
+    plan = plan.previous!;
+  }
+}
+
+// Intersect free intervals to run straight for as many rows as possible.
+// Where they cease to overlap, turn toward the next available interval.
+function straighten({ xs, lanes }: Wire) {
+  if (xs.length <= 2) return;
+  let left = Infinity, right = -Infinity;
+  for (let i = 1; i < xs.length - 1; i++) {
+    left = Math.min(left, lanes[i]!.x);
+    right = Math.max(right, lanes[i]!.x);
+  }
+  const min = left, max = right;
+  let start = 1;
+  for (let i = 1; i < xs.length - 1; i++) {
+    const lane = lanes[i]!;
+    if (lane.before) lane.left = Math.max(lane.left, Math.min(lane.x, lane.before.x + laneSpacing));
+    if (lane.after) lane.right = Math.min(lane.right, Math.max(lane.x, lane.after.x - laneSpacing));
+    if (lane.left > right || lane.right < left) {
+      xs.fill(clamp(lane.x, left, right), start, i);
+      start = i;
+      left = min;
+      right = max;
+    }
+    left = Math.max(left, lane.left);
+    right = Math.min(right, lane.right);
+  }
+  xs.fill(clamp((xs[start - 1]! + xs.at(-1)!) / 2, left, right), start, -1);
+  for (let i = 1; i < xs.length - 1; i++) lanes[i]!.x = xs[i]!;
 }
 
 // Order the ports by the next segment, not by the previous external
@@ -156,7 +250,7 @@ export function arrangeLayers(bands: Band[], edges: Edge[], originalWidth: numbe
     let end = -Infinity;
     for (const card of [...band.nodes].sort((a, b) => a.x - b.x)) {
       if (card.x < end && !peers) return;
-      if (layer.cards.length) layer.width += peers ? nodeSpacing : Math.min(nodeSpacing, card.x - end);
+      if (layer.cards.length) layer.width += nodeSpacing;
       const slot: Slot = { card, row, center: layer.width + card.width / 2, above: [], below: [] };
       slots.set(card.module.id, slot);
       layer.cards.push(slot);
@@ -178,7 +272,19 @@ export function arrangeLayers(bands: Band[], edges: Edge[], originalWidth: numbe
     if (Math.abs(points[0]!.y - top.card.y - top.card.height) > 0.001 ||
       Math.abs(port.y - bottom.card.y) > (tab ? packageTabHeight : 0) + 0.001 ||
       points.some((p, i) => i && p.y < points[i - 1]!.y)) return;
-    const wire = { top, bottom, xs: new Array<number>(bottom.row - top.row + 1),
+    // Sample the original polyline once at the middle of each crossed row.
+    const guide: number[] = [];
+    let j = 1;
+    for (let row = top.row + 1; row < bottom.row; row++) {
+      const band = bands[row]!, y = (band.top + band.bottom) / 2;
+      // A peer that moved to another row may extend a path beyond its
+      // original endpoints. Only reuse lanes where an old route exists.
+      if (y <= points[0]!.y || y >= port.y) continue;
+      while (points[j]!.y < y) j++;
+      const a = points[j - 1]!, b = points[j]!;
+      guide[row - top.row] = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+    }
+    const wire: Wire = { top, bottom, guide, lanes: [], xs: new Array<number>(bottom.row - top.row + 1),
       tabPort: tab ? port.x - bottom.card.x - bottom.card.width / 2 : undefined };
     wires.set(edge, wire);
     top.below.push(wire);
@@ -189,11 +295,19 @@ export function arrangeLayers(bands: Band[], edges: Edge[], originalWidth: numbe
   }
   align(layers, placement, width, originalWidth);
   const center = (slot: Slot) => slot.center + layers[slot.row]!.left;
-  for (const { top, bottom, xs } of wires.values()) {
+  for (const { top, bottom, xs, tabPort } of wires.values()) {
     const start = center(top), delta = center(bottom) - start;
     for (let i = 0; i < xs.length; i++) xs[i] = start + delta * i / (xs.length - 1);
+    // A package tab fixes the final port, but should not pull every
+    // intermediate lane toward the side of the tab.
+    if (tabPort !== undefined) xs[xs.length - 1] = center(bottom) + tabPort;
   }
-  for (const [i, layer] of layers.entries()) bypass(layer, through[i]!, i);
+  if (through.some(row => row.length)) {
+    chooseLanes(layers, through, width);
+    // Long paths reserve a continuous lane first. Their shorter neighbors
+    // can then use the space they vacated.
+    for (const wire of [...wires.values()].sort((a, b) => b.xs.length - a.xs.length)) straighten(wire);
+  }
   // Place fans first so a lone port at either end can align with its peer.
   for (const single of [false, true]) {
     for (const layer of layers) {
