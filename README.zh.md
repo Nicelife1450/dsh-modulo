@@ -89,9 +89,9 @@ dsh plugin --profile web remove @hexperus/dsh-modulo
 <a id="python-demo"></a>
 ### 体验 Python 示例
 
-在 DSH 中将 `examples/python` 设为工作目录，打开 **modulo** 标签即可浏览[预存的架构图](examples/python/.agents/modulo/architecture.json)，无须向 Agent 发送指令。
+将本仓库的 `examples/python` 设为 DSH 工作目录，发送 `/modulo-architecture 为 reporting/ 目录生成架构图`。
 
-1. 在 `reporting/` 总览中选中 **Order** 即可复现上图。这里有五个文件和一个 **Delivery** 子目录。
+1. 保存后打开 **modulo** 标签，选中 **Order** 查看哪些文件用到了它。
 2. 双击 **Delivery**，可以看到 [EmailDraft](examples/python/reporting/delivery/email_draft.py) 文件和 **Attachments** 子目录。点击眼睛图标隐藏两个包外文件，图中会保留 **EmailDraft** 指向 **Attachments** 的连线。
 3. 进入 **Attachments**，查看 [OrderCsv](examples/python/reporting/delivery/attachments/order_csv.py) 如何生成 [Attachment](examples/python/reporting/delivery/attachments/attachment.py)。显示包外依赖后，可以沿着连线找到生成 CSV 的导出器和请求附件的邮件草稿。
 

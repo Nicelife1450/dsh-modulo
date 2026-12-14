@@ -89,9 +89,9 @@ Use the eye icon to hide or show external dependencies.
 <a id="python-demo"></a>
 ### Try the Python demo
 
-Open `examples/python` as the working directory in DSH and switch to **modulo**. The [saved diagram](examples/python/.agents/modulo/architecture.json) is ready to explore without sending a command to the agent.
+Open `examples/python` from this repository as your DSH working directory. Send `/modulo-architecture Map the reporting/ folder`.
 
-1. Select **Order** in `reporting/` to reproduce the screenshot. The overview shows five files and the **Delivery** subdirectory.
+1. Once the diagram is saved, open **modulo** and select **Order** to see which files use it.
 2. Double-click **Delivery** to see [EmailDraft](examples/python/reporting/delivery/email_draft.py) and the **Attachments** subdirectory. The eye button hides the two files outside this package, leaving the link from **EmailDraft** to **Attachments**.
 3. Open **Attachments** to see how [OrderCsv](examples/python/reporting/delivery/attachments/order_csv.py) builds an [Attachment](examples/python/reporting/delivery/attachments/attachment.py). Show external dependencies to trace the CSV back to its exporter and the email draft that requests it.
 

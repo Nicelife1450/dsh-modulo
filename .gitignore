@@ -7,7 +7,7 @@ __pycache__/
 *.tgz
 
 # Local development tools and state
-/.agents/
+**/.agents/
 /.specify/
 /.vscode/
 /.idea/

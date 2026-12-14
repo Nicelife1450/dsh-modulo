@@ -1,30 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { projectArchitecture } from '../../src/client/architecture-scope.ts';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
-
-test('the Python demo mixes packages and files at two levels and keeps its internal links when filtered', async () => {
-  const url = new URL('../../examples/python/.agents/modulo/architecture.json', import.meta.url);
-  const { graph }: { graph: ArchitectureGraph } = JSON.parse(await readFile(url, 'utf8'));
-  const root = projectArchitecture(graph);
-  const delivery = 'package:reporting/delivery';
-  const attachments = 'package:reporting/delivery/attachments';
-  expect(root.packages.get(delivery)).toBe('reporting/delivery');
-  expect(root.graph.modules.map(m => m.name).sort()).toEqual([
-    'CsvExporter', 'Delivery', 'Document', 'Exporter', 'Order', 'Receipt',
-  ]);
-  expect(root.graph.dependencies.filter(edge => edge.from === delivery)).toEqual([
-    { from: delivery, to: 'receipt' }, { from: delivery, to: 'csv-exporter' },
-  ]);
-  const nested = projectArchitecture(graph, root.packages.get(delivery), { hideExternal: true });
-  expect(nested.graph.modules.map(m => m.id)).toEqual(['email-draft', attachments]);
-  expect(nested.graph.dependencies).toEqual([{ from: 'email-draft', to: attachments }]);
-  const folder = nested.packages.get(attachments);
-  expect(projectArchitecture(graph, folder).external).toEqual(new Set(['email-draft', 'receipt', 'csv-exporter']));
-  const local = projectArchitecture(graph, folder, { hideExternal: true });
-  expect(local.graph.modules.map(m => m.id).sort()).toEqual(['attachment', 'order-csv']);
-  expect(local.graph.dependencies).toMatchObject([{ from: 'order-csv', to: 'attachment' }]);
-});
 
 const graph: ArchitectureGraph = {
   sourceRoot: 'src',
@@ -62,10 +38,11 @@ test('filters cross-package edges before layout without hiding internal packages
   expect(root.external.size).toBe(0);
   expect(ids(root.graph)).toEqual(['package:src/client', 'package:src/host', 'package:src/contracts']);
   expect(root.graph.dependencies).toEqual(projectArchitecture(graph).graph.dependencies.filter(edge => edge.to !== 'config'));
-  const client = projectArchitecture(graph, 'src/client', hidden);
+  const client = projectArchitecture(graph, root.packages.get('package:src/client'), hidden);
   expect(ids(client.graph)).toEqual(['package:src/client/helpers', 'index']);
   expect(client.graph.dependencies).toEqual([{ from: 'index', to: 'package:src/client/helpers' }]);
-  const helpers = projectArchitecture(graph, 'src/client/helpers', hidden);
+  const helpers = projectArchitecture(graph, client.packages.get('package:src/client/helpers'), hidden);
+  expect(ids(helpers.graph)).toEqual(['a', 'b']);
   expect(helpers.graph.dependencies).toEqual([{ from: 'a', to: 'b', kind: 'realization' }]);
   const contracts = projectArchitecture(graph, 'src/contracts', hidden);
   expect(contracts.directory).toBe('src/contracts');
