@@ -9,9 +9,9 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
 import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-protocol.ts';
 import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
 import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
-import { subscribeArchitecture } from './ArchitectureSubscription.ts';
-import type { ArchitectureSubscription } from './ArchitectureSubscription.ts';
-import { SessionGraph } from './SessionGraph.tsx';
+import { subscribeArchitecture } from './architecture-subscription.ts';
+import type { ArchitectureSubscription } from './architecture-subscription.ts';
+import { SessionGraph } from './session-graph.tsx';
 import { createSourceNavigation } from './source-navigation.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 

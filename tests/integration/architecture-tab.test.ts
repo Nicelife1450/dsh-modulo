@@ -8,7 +8,7 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { expect, test, vi } from 'vitest';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
-import type { ArchitectureSubscription } from '../../src/client/ArchitectureSubscription.ts';
+import type { ArchitectureSubscription } from '../../src/client/architecture-subscription.ts';
 import type { SourceNavigation } from '../../src/client/source-navigation.ts';
 import type { SessionArchitecture } from '../../src/contracts/architecture-model.ts';
 

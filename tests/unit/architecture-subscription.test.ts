@@ -1,7 +1,7 @@
 import { RemoteStreamCarrierError } from '@deepseek-ai/dsh-api-gateway/client';
 import { afterEach, expect, test, vi } from 'vitest';
-import { subscribeArchitecture } from '../../src/client/ArchitectureSubscription.ts';
-import type { ArchitectureSubscription } from '../../src/client/ArchitectureSubscription.ts';
+import { subscribeArchitecture } from '../../src/client/architecture-subscription.ts';
+import type { ArchitectureSubscription } from '../../src/client/architecture-subscription.ts';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
 import type { SessionArchitecture } from '../../src/contracts/architecture-model.ts';
 

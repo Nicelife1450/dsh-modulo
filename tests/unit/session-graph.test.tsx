@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
-import { SessionGraph } from '../../src/client/SessionGraph.tsx';
+import { SessionGraph } from '../../src/client/session-graph.tsx';
 import { wheelZoom, zoomAt } from '../../src/client/graph-viewport.ts';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
