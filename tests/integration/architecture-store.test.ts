@@ -9,6 +9,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory';
 import { expect, it } from 'vitest';
 import { ProjectService } from '../../src/host/project-service.ts';
 import { ProjectAccessError, ProjectValidationError } from '../../src/host/project-errors.ts';
@@ -65,6 +66,50 @@ function invocation(browser: Peer, signal: AbortSignal): RemoteInvocation {
     async *uplink() {},
   };
 }
+
+it('reads the same project it saves after the session changes its working directory', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: project });
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    const other = join(dirname(project), 'other project');
+    await mkdir(other);
+    agent.session.append('workspace-root/change', { cwd: other });
+    const graph = { sourceRoot: '.', modules: [], dependencies: [] };
+    await projects.saveForAgent(graph, run);
+
+    const request = { sessionId: agent.id };
+    const expected = { ...request, revision: 1, graph };
+    await expect(projects.getForAgent(run)).resolves.toEqual(expected);
+    await expect(projects.getForBrowser(request, invocation(browser, run.signal))).resolves.toEqual(expected);
+    agent.session.append('workspace-root/change', { cwd: project });
+    await expect(projects.getForAgent(run)).resolves.toMatchObject({ revision: 0, graph: null });
+  });
+});
+
+it('follows workspace changes in an open browser subscription without a file edit', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: project });
+    const agent = await createAgent(ctx, project);
+    const other = join(dirname(project), 'empty');
+    await mkdir(other);
+    await projects.saveForAgent(authoredGraph, execution(agent));
+    const control = new AbortController();
+    const signal = AbortSignal.any([control.signal, AbortSignal.timeout(4_000)]);
+    const stream = projects.watchForBrowser({ sessionId: agent.id }, signal, invocation(browser, signal));
+    try {
+      await expect(stream.next()).resolves.toMatchObject({ value: { graph: authoredGraph } });
+      const changed = stream.next();
+      agent.session.append('workspace-root/change', { cwd: other });
+      await expect(changed).resolves.toMatchObject({ value: { revision: 0, graph: null } });
+      agent.session.append('workspace-root/change', { cwd: project });
+      await expect(stream.next()).resolves.toMatchObject({ value: { revision: 1, graph: authoredGraph } });
+    } finally {
+      control.abort();
+      await stream.return(undefined);
+    }
+  });
+}, 6_000);
 
 it('assigns distinct project revisions to concurrent authorized saves and reopens the latest graph', async () => {
   await withProject(async (ctx, projects, project) => {
@@ -183,6 +228,12 @@ it('keeps raw persistence independent of graph decoding and preserves malformed 
     try {
       await raw.update(policy, () => ({ text: 'malformed existing document', result: undefined }), run.signal);
       await expect(raw.read(project, run.signal)).resolves.toBe('malformed existing document');
+      const stream = raw.watch(project, run.signal);
+      try {
+        await expect(stream.next()).resolves.toEqual({ done: false, value: 'malformed existing document' });
+      } finally {
+        await stream.return(undefined);
+      }
       await expect(projects.getForAgent(run)).rejects.toThrow('Invalid architecture graph');
       await expect(projects.saveForAgent(authoredGraph, run)).rejects.toThrow('Invalid architecture graph');
       await expect(raw.update(policy, () => { throw new Error('Transformation rejected'); }, run.signal))

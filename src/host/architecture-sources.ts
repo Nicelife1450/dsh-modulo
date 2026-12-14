@@ -18,6 +18,25 @@ export async function verifyArchitectureSources(
 ): Promise<void> {
   const root = await fs.resolve(workspace, { signal });
   const errors: string[] = [];
+  const directories = new Map<FsTarget['targetKey'], Map<string, FsTarget>>();
+
+  // A successful lookup can hide casing mistakes. Compare each name with the
+  // directory entry, including aliases, and list each directory once per save.
+  async function matchesSpelling(path: string): Promise<boolean> {
+    if (path === '.') return true;
+    let directory = root;
+    for (const part of path.split('/')) {
+      let entries = directories.get(directory.targetKey);
+      if (!entries) {
+        entries = new Map((await fs.listDir(directory, signal)).map(entry => [entry.name, entry.target]));
+        directories.set(directory.targetKey, entries);
+      }
+      const child = entries.get(part);
+      if (!child || !fs.contains(root, child)) return false;
+      directory = child;
+    }
+    return true;
+  }
 
   async function check(path: string, expected: 'file' | 'directory', field: string): Promise<FsTarget | undefined> {
     if (!path.isWellFormed()) {
@@ -30,7 +49,11 @@ export async function verifyArchitectureSources(
       const target = await fs.resolve(relativePath, { cwd: workspace, signal });
       if (fs.contains(root, target)) {
         const entry = await fs.lstat(relativePath, { cwd: workspace }, signal);
-        if (entry?.type === expected) return target;
+        if (entry?.type === expected) {
+          if (await matchesSpelling(path)) return target;
+          errors.push(`${field}: ${JSON.stringify(path)} must match the exact spelling and case of each workspace entry.`);
+          return undefined;
+        }
       }
       errors.push(`${field}: ${JSON.stringify(path)} must be an existing ${expected} inside the session workspace.`);
     } catch {

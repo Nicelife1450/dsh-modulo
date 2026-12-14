@@ -4,6 +4,7 @@ import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreview
   packageTabHeight, packageTabWidth } from './architecture-layout.ts';
 import { useArchitectureLayout } from './use-architecture-layout.ts';
 import { diagramScale, viewportAnchor } from './architecture-transition.ts';
+import { bindGraphPan, graphOrigin, maxZoom, minZoom, wheelZoom, zoomAt } from './graph-viewport.ts';
 import { pascalCase, projectArchitecture, scopeBreadcrumb, withoutExternal } from './architecture-scope.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 import styles from './session-graph.css';
@@ -128,7 +129,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ graph: ArchitectureGraph; pan: ReturnType<typeof viewportAnchor> }>(undefined);
-  const viewedScope = useRef<{ directory?: string } | undefined>(undefined);
+  const origin = useRef<ReturnType<typeof graphOrigin>>(undefined);
+  const wheel = useRef<{ scale: number; position: ReturnType<typeof zoomAt> }>(undefined);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   type Interaction = {
     zoom?: number | 'fit';
@@ -139,9 +141,15 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const [{ zoom, selectedId, failedSource, hideExternal = false }, updateInteraction] = useReducer(
     (state: Interaction, patch: Partial<Interaction>): Interaction => ({ ...state, ...patch }), {},
   );
-  const setZoom = (zoom: Interaction['zoom']) => {
+  const setZoom = (next: Interaction['zoom']) => {
     anchor.current = undefined;
-    updateInteraction({ zoom });
+    wheel.current = undefined;
+    if (next === 'fit') {
+      // Repeated Fit clicks must also undo a drag at the same scale.
+      if (zoom === 'fit' && origin.current) viewport.current?.scrollTo({ left: origin.current.x, top: origin.current.y });
+      else origin.current = undefined;
+    }
+    updateInteraction({ zoom: next });
   };
   const select = (selectedId: string | undefined) => updateInteraction({ selectedId });
   const setFailedSource = (failedSource: Interaction['failedSource']) => updateInteraction({ failedSource });
@@ -176,6 +184,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     `.modulo-uml-board:has(> .modulo-uml-node[data-external-index='${index}']:is(:hover, :focus-visible)) > .modulo-uml-wires > path[data-external-index='${index}'] { opacity: 1; }`,
   ).join('\n');
   const ready = layout && layout !== 'failed' ? layout : undefined;
+  const interactive = ready !== undefined && graph.modules.length > 0;
 
   useEffect(() => {
     if (requestedDirectory !== undefined && (requestedDirectory !== projected.directory || requestedDirectory === savedGraph.sourceRoot)) {
@@ -206,28 +215,66 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     return () => observer.disconnect();
   }, [graph.modules.length > 0]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = viewport.current;
-    const node = ready?.nodes.find(item => item.module === selected);
-    if (!element || !node || !viewportSize.width || (viewedScope.current && viewedScope.current.directory === scope.directory)) return;
-    viewedScope.current = { directory: scope.directory };
-    const left = Math.min(node.x * scale - 12, (node.x + node.width) * scale + 12 - element.clientWidth);
-    const top = Math.min(node.y * scale - 12, (node.y + node.height) * scale + 12 - element.clientHeight);
-    element.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) });
-  }, [ready, selected, scope.directory, scale, viewportSize.width]);
+    if (!element || !interactive) return;
+    return bindGraphPan(element, () => { anchor.current = undefined; });
+  }, [interactive, scope.directory]);
+
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !interactive) return;
+    function onWheel(event: WheelEvent) {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const current = wheel.current?.scale ?? scale;
+      const next = wheelZoom(current, event.deltaY, event.deltaMode);
+      if (current === next) return;
+      const view = event.currentTarget as HTMLElement;
+      const bounds = view.getBoundingClientRect();
+      const position = zoomAt(view, scale, next, {
+        x: event.clientX - bounds.left - view.clientLeft,
+        y: event.clientY - bounds.top - view.clientTop,
+      });
+      anchor.current = undefined;
+      wheel.current = { scale: next, position };
+      updateInteraction({ zoom: next });
+    }
+    // React delegates wheel events passively. Cancel scrolling only on this diagram.
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [interactive, scale]);
 
   // Reuse the original screen positions in both directions until the user
   // pans or zooms. A round trip then restores the original viewport.
   useLayoutEffect(() => {
     const element = viewport.current;
-    if (!element || !ready || anchor.current?.graph !== full.graph) return;
-    const { x, y } = anchor.current.pan(ready, scale, element);
-    element.scrollLeft = x;
-    element.scrollTop = y;
-  }, [ready, scale, full.graph]);
+    if (!element || !ready) {
+      origin.current = undefined;
+      wheel.current = undefined;
+      return;
+    }
+    const previous = origin.current;
+    const start = graphOrigin(ready, scale, element);
+    origin.current = start;
+    if (wheel.current?.scale === scale) {
+      element.scrollTo(wheel.current.position(element));
+      wheel.current = undefined;
+    } else if (anchor.current?.graph === full.graph) {
+      const { x, y } = anchor.current.pan(ready, scale, element);
+      element.scrollTo({ left: start.x + x, top: start.y + y });
+    } else if (!previous) {
+      element.scrollTo({ left: start.x, top: start.y });
+    } else if (start.x !== previous.x || start.y !== previous.y) {
+      element.scrollLeft += start.x - previous.x;
+      element.scrollTop += start.y - previous.y;
+    }
+  }, [ready, scale, full.graph, viewportSize, zoom]);
 
   if (!graph.modules.length) return <p>{labels.noModules}</p>;
 
+  const planeSize = ready && { width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) };
   const breadcrumbs = savedGraph.sourceRoot !== undefined && scope.directory !== undefined
     ? scopeBreadcrumb(savedGraph.sourceRoot, scope.directory) : [];
   const selectedPackage = selected && scope.packages.get(selected.id);
@@ -251,17 +298,21 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
 
   function enterDirectory(directory: string): void {
     anchor.current = undefined;
+    origin.current = undefined;
+    wheel.current = undefined;
     onDirectoryChange(directory === savedGraph.sourceRoot ? undefined : directory);
     select(undefined);
     setFailedSource(undefined);
-    viewport.current?.scrollTo({ left: 0, top: 0 });
     viewport.current?.focus({ preventScroll: true });
   }
 
   function toggleExternal() {
     const element = viewport.current;
-    if (element && ready && anchor.current?.graph !== full.graph) {
-      anchor.current = { graph: full.graph, pan: viewportAnchor(ready, full.external, selectedId, scale, element) };
+    if (element && ready && origin.current && anchor.current?.graph !== full.graph) {
+      const { clientWidth, clientHeight, scrollLeft, scrollTop } = element;
+      anchor.current = { graph: full.graph, pan: viewportAnchor(ready, full.external, selectedId, scale, {
+        clientWidth, clientHeight, scrollLeft: scrollLeft - origin.current.x, scrollTop: scrollTop - origin.current.y,
+      }) };
     }
     updateInteraction({ hideExternal: !hideExternal,
       ...(selectedOutside ? { selectedId: undefined, failedSource: undefined } : {}) });
@@ -335,22 +386,21 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
           <Icon name={hideExternal ? 'eye' : 'eyeOff'} />
         </button>}
         <div className="modulo-uml-zoom">
-          <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= 0.45}
-            onClick={() => setZoom(Math.max(0.45, scale - 0.15))}>−</button>
-          <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => {
-            setZoom('fit');
-            viewport.current?.scrollTo({ top: 0, left: 0 });
-          }}><Icon name="fit" />{Math.round(scale * 100)}%</button>
-          <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= 1.6}
-            onClick={() => setZoom(Math.min(1.6, scale + 0.15))}>+</button>
+          <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= minZoom}
+            onClick={() => setZoom(Math.max(minZoom, scale - 0.15))}>−</button>
+          <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => setZoom('fit')}>
+            <Icon name="fit" />{Math.round(scale * 100)}%
+          </button>
+          <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= maxZoom}
+            onClick={() => setZoom(Math.min(maxZoom, scale + 0.15))}>+</button>
         </div>
       </div>
       {/* Keep the natural height independent of fit. Otherwise a diagram that
           shrank with the composer could never grow again when it collapses. */}
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}
-        onWheel={() => { anchor.current = undefined; }} onPointerDown={() => { anchor.current = undefined; }}
         style={{ flexBasis: ready && Math.ceil(ready.height * Math.max(1, scale)) }}>
-        {ready ? <div className="modulo-uml-plane" style={{ width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) }}>
+        {ready && <div className="modulo-uml-space" style={planeSize} aria-hidden="true" />}
+        {ready ? <div className="modulo-uml-plane" style={planeSize}>
           <div className="modulo-uml-board" data-moving={moving} style={{
             width: ready.width, height: ready.height, transform: `scale(${scale})`,
             ...moving && { '--modulo-reveal': externalOpacity },

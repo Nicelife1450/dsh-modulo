@@ -278,6 +278,15 @@ test('chooses a pan that minimizes total travel and restores the original positi
   expect(pan(end, 1, { ...view, clientWidth: 900 })).toEqual({ x: 0, y: 0 });
 });
 
+test('keeps a manual pan in the extra canvas space when toggling external nodes', () => {
+  const nodes = graph.modules.map((module, i) => ({ module, x: i * 90, y: 20, width: 70, height: 60 }));
+  const start = { nodes, edges: [], width: 480, height: 120 };
+  const view = { clientWidth: 600, clientHeight: 250, scrollLeft: -48, scrollTop: 30 };
+  const pan = viewportAnchor(start, new Set(), undefined, 1, view);
+  expect(pan({ ...start, width: 420 }, 1, view)).toEqual({ x: -48, y: 30 });
+  expect(pan(start, 1, view)).toEqual({ x: -48, y: 30 });
+});
+
 test('fit changes trace a straight screen-space path even when the limiting dimension switches', () => {
   const hidden = { width: 300, height: 100 };
   const shown = { width: 500, height: 800 };

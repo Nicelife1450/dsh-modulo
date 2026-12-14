@@ -2,12 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit';
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway';
 import { Peer } from '@deepseek-ai/dsh-client-connection';
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local';
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy';
-import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session';
+import { SessionId } from '@deepseek-ai/dsh-session';
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry';
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory';
 import { expect, it, vi } from 'vitest';
 import { TYPERT } from '../../src/contracts/architecture-protocol.ts';
 import { ProjectService } from '../../src/host/project-service.ts';
@@ -30,9 +32,11 @@ it('shares a project between live and cold sessions through the authorized brows
     await mkdir(project);
     await ctx.plugin(LocalFileSystem, { cwd: root });
     await mountSessions(ctx);
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: root });
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root });
     const live = await createSession(ctx, project);
-    const cold = buildSessionHeader(SessionId('cold'), { cwd: project });
+    const cold = await createDetachedSession(ctx, { id: SessionId('cold'), meta: { cwd: root } });
+    cold.append('workspace-root/change', { cwd: project });
     expect(ctx.sessions.get(cold.id)).toBeUndefined();
     const browser = new Peer(ctx, { principal: { kind: 'owner' } });
     const inProcess = new Peer(ctx, { principal: { kind: 'owner' } });
@@ -43,7 +47,7 @@ it('shares a project between live and cold sessions through the authorized brows
     const release = vi.fn();
     const observeSession = vi.fn(async (id: SessionId) => {
       if (id !== cold.id) throw Object.assign(new Error('Session not found'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' });
-      return { header: cold, [Symbol.dispose]: release };
+      return { header: cold.header, data: cold.readonlyView(), [Symbol.dispose]: release };
     });
     ctx.reflect.provide('sessionQuery', { observeSession });
     await new TypertRegistry(ctx).register(TYPERT);
@@ -61,7 +65,7 @@ it('shares a project between live and cold sessions through the authorized brows
       await expect(gateway.invoke(coldRequest)).resolves.toEqual(coldEmpty);
       expect(observeSession).toHaveBeenCalledWith(cold.id, expect.objectContaining({ projectionMode: 'none' }));
       expect(release).toHaveBeenCalledTimes(1);
-      observeSession.mockResolvedValueOnce({ header: live.header, [Symbol.dispose]: release });
+      observeSession.mockResolvedValueOnce({ header: live.header, data: live.readonlyView(), [Symbol.dispose]: release });
       await expect(gateway.invoke(coldRequest)).rejects.toMatchObject({ code: 'modulo/forbidden' });
       expect(release).toHaveBeenCalledTimes(2);
       await expect(gateway.invoke({ ...request, peer: guest })).rejects.toMatchObject({
@@ -88,9 +92,9 @@ it('shares a project between live and cold sessions through the authorized brows
         await writeFile(join(project, '.agents/modulo/architecture.json'), JSON.stringify({ revision: 1, graph }));
         const liveSaved = { sessionId: live.id, revision: 1, graph };
         const coldSaved = { ...liveSaved, sessionId: cold.id };
-        await expect(stream.next()).resolves.toEqual({ done: false, value: coldSaved });
         await expect(gateway.invoke(request)).resolves.toEqual(liveSaved);
         await expect(gateway.invoke(coldRequest)).resolves.toEqual(coldSaved);
+        await expect(stream.next()).resolves.toEqual({ done: false, value: coldSaved });
         const reconnected = (await gateway.stream({ ...request, method: 'watchArchitecture' }))[Symbol.asyncIterator]();
         try {
           await expect(reconnected.next()).resolves.toEqual({ done: false, value: liveSaved });

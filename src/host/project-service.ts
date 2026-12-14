@@ -1,10 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-agent';
 import type { SessionId } from '@deepseek-ai/dsh-session';
+import type {} from '@deepseek-ai/dsh-session-projection';
 import type {} from '@deepseek-ai/dsh-session-query';
 import type {} from '@deepseek-ai/dsh-sandbox-policy';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
+import type {} from '@deepseek-ai/dsh-working-directory';
 import { ZodError } from 'zod';
 import { ArchitectureStore, projectArchitecturePath } from '../persistence/architecture-store.ts';
 import { authoredArchitectureGraphSchema, projectArchitectureSchema } from '../contracts/architecture-model.ts';
@@ -46,6 +48,11 @@ export class ProjectService {
     return agent.session;
   }
 
+  private liveWorkspace(id: SessionId): string | undefined {
+    const session = this.ctx.sessions.get(id);
+    return session && this.ctx.sandboxPolicy.resolve({ session }).workspaceRoot;
+  }
+
   private async authorizeBrowser(
     { sessionId }: ArchitectureRequest, invocation: RemoteInvocation | undefined, signal?: AbortSignal,
   ): Promise<string> {
@@ -57,8 +64,8 @@ export class ProjectService {
     }
     const id = sessionId as SessionId;
     const resolvedSignal = signal ?? invocation.signal;
-    const live = this.ctx.sessions.get(id);
-    if (live) return live.header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
+    const workspace = this.liveWorkspace(id);
+    if (workspace !== undefined) return workspace;
     // DSH can open a saved chat before restoring its Agent into the live Session store.
     try {
       // A watch needs only the directory. Release the observation before opening the file stream.
@@ -66,11 +73,16 @@ export class ProjectService {
         signal: resolvedSignal, projectionMode: 'none',
       });
       const { header } = observation;
-      if (header.id === id) return header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot;
+      if (header.id !== id) throw new ProjectAccessError();
+      // The immutable header predates any workspace moves. Fold just the directory projection.
+      const snapshot = this.ctx.get('sessionProjections')?.getProjections(observation.data, ['workingDirectory']);
+      if (snapshot && 'error' in snapshot) throw snapshot.error;
+      return snapshot?.values.workingDirectory ?? header.cwd ??
+        this.ctx.get('workingDirectory')?.defaultDirectory ?? this.ctx.sandboxPolicy.workspaceRoot;
     } catch (error) {
-      if ((error as { code?: string } | null)?.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error;
+      if ((error as { code?: string } | null)?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') throw new ProjectAccessError();
+      throw error;
     }
-    throw new ProjectAccessError();
   }
 
   private async read(workspace: string, sessionId: string, signal?: AbortSignal): Promise<SessionArchitecture> {
@@ -87,15 +99,9 @@ export class ProjectService {
     }, signal);
   }
 
-  private async *watch(workspace: string, sessionId: string, signal: AbortSignal): AsyncGenerator<SessionArchitecture> {
-    for await (const text of this.store.watch(workspace, signal)) {
-      yield sessionArchitecture(sessionId, text);
-    }
-  }
-
   async getForAgent(execution: ToolRunContext): Promise<SessionArchitecture> {
     const session = this.requireSession(execution);
-    return this.read(session.header.cwd ?? this.ctx.sandboxPolicy.workspaceRoot, session.id, execution.signal);
+    return this.read(this.ctx.sandboxPolicy.resolve({ session }).workspaceRoot, session.id, execution.signal);
   }
 
   async saveForAgent(input: unknown, execution: ToolRunContext) {
@@ -125,7 +131,14 @@ export class ProjectService {
   async *watchForBrowser(
     request: ArchitectureRequest, signal: AbortSignal, invocation: RemoteInvocation | undefined,
   ): AsyncGenerator<SessionArchitecture> {
-    const workspace = await this.authorizeBrowser(request, invocation, signal);
-    yield* this.watch(workspace, request.sessionId, signal);
+    let workspace = await this.authorizeBrowser(request, invocation, signal);
+    // Follow live moves and keep the last known directory while the session is cold.
+    const currentWorkspace = () => {
+      workspace = this.liveWorkspace(request.sessionId as SessionId) ?? workspace;
+      return workspace;
+    };
+    for await (const text of this.store.watch(currentWorkspace, signal)) {
+      yield sessionArchitecture(request.sessionId, text);
+    }
   }
 }

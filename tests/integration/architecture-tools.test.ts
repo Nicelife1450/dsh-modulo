@@ -298,6 +298,35 @@ test('rejects file-less nodes, grouped modules, package IDs, and duplicate sourc
   });
 });
 
+test('requires exact spelling of the source root, intermediate directories and filenames on every filesystem', async () => {
+  await withHost(async ctx => {
+    const agent = await createTestAgent(ctx);
+    const path = 'src/OrdersAPI/Order #1.ts';
+    await mkdir(join(ctx.sandboxPolicy.workspaceRoot, 'src', 'OrdersAPI'));
+    await writeFile(join(ctx.sandboxPolicy.workspaceRoot, path), '');
+    const candidate = (file: string) => ({
+      ...graph, modules: [{ ...graph.modules[0]!, sourcePaths: [file] }, graph.modules[1]!],
+    });
+    const invalid = [
+      [{ sourceRoot: 'SRC', modules: [], dependencies: [] }, 'graph.sourceRoot'],
+      [candidate('SRC/OrdersAPI/Order #1.ts'), 'graph.modules[0].sourcePaths[0]'],
+      [candidate('src/ordersapi/Order #1.ts'), 'graph.modules[0].sourcePaths[0]'],
+      [candidate('src/OrdersAPI/order #1.ts'), 'graph.modules[0].sourcePaths[0]'],
+    ] as const;
+    for (const [input, field] of invalid) {
+      const result = await call(ctx, agent, 'modulo_set_architecture', { graph: input });
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+      expect(result.content.map(block => block.type === 'text' ? block.text : '').join('\n')).toContain(field);
+    }
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph: candidate(path) })).resolves.toMatchObject({
+      isError: false, value: { revision: 1 },
+    });
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { graph: candidate(path) },
+    });
+  });
+});
+
 test('checks sourceRoot and file types, confines canonical paths, and rejects aliases of the same file', async () => {
   await withHost(async ctx => {
     const agent = await createTestAgent(ctx);

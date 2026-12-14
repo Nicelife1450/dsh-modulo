@@ -65,21 +65,23 @@ export class ArchitectureStore {
     }
   }
 
-  async *watch(workspace: string, requestSignal: AbortSignal): AsyncGenerator<string | undefined> {
+  async *watch(source: string | (() => string), requestSignal: AbortSignal): AsyncGenerator<string | undefined> {
     const signal = this.signal(requestSignal);
+    const currentWorkspace = typeof source === 'string' ? () => source : source;
     try {
-      const root = await this.fs.resolve(workspace, { signal });
-      let lastVersion: FsVersion | undefined;
-      let initial = true;
+      let last: { workspace: string; root: FsTarget; version?: FsVersion } | undefined;
       while (!signal.aborted) {
+        const workspace = currentWorkspace();
+        const previous = last?.workspace === workspace ? last : undefined;
+        const root: FsTarget = previous?.root ?? await this.fs.resolve(workspace, { signal });
         const { target, version } = await this.graphFile(root, signal);
-        if (initial || version !== lastVersion) {
+        if (!previous || version !== previous.version) {
           const text = version === undefined ? undefined : await this.fs.readText(target, signal).catch(error => {
             if (errorCode(error) !== 'FS_NOT_FOUND') throw error;
             return undefined;
           });
-          initial = false;
-          lastVersion = text === undefined ? undefined : version;
+          if (workspace !== currentWorkspace()) continue;
+          last = { workspace, root, version: text === undefined ? undefined : version };
           yield text;
         }
         // Checking the file version also detects creation, atomic replacement and Git checkout.

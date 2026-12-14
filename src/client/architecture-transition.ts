@@ -40,7 +40,12 @@ function centers(layout: ArchitectureLayout, scale: number, view: Viewport, exte
 export function viewportAnchor(layout: ArchitectureLayout, external: ReadonlySet<string>, selectedId: string | undefined,
   scale: number, viewport: Viewport) {
   const start = centers(layout, scale, viewport, external);
-  const { scrollLeft, scrollTop, clientWidth, clientHeight } = viewport;
+  const { clientWidth, clientHeight } = viewport;
+  // Keep user movement into the surrounding blank space separate from
+  // the scroll adjustment computed for the changing layout.
+  const scrollLeft = Math.max(0, Math.min(viewport.scrollLeft, Math.ceil(layout.width * scale) - clientWidth));
+  const scrollTop = Math.max(0, Math.min(viewport.scrollTop, Math.ceil(layout.height * scale) - clientHeight));
+  const extraX = viewport.scrollLeft - scrollLeft, extraY = viewport.scrollTop - scrollTop;
   return (next: ArchitectureLayout, nextScale: number, view: Viewport): Point => {
     let minX = 0, minY = 0;
     let maxX = Math.max(0, Math.ceil(next.width * nextScale) - view.clientWidth);
@@ -61,7 +66,7 @@ export function viewportAnchor(layout: ArchitectureLayout, external: ReadonlySet
       sumX += p.x - x;
       sumY += p.y - y;
     }
-    if (!offsets.length) return { x: scrollLeft, y: scrollTop };
+    if (!offsets.length) return { x: scrollLeft + extraX, y: scrollTop + extraY };
     const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
     // At the top, make room for newly revealed dependencies above the
     // first row. Scrolling them straight out of sight looks like a no-op.
@@ -80,7 +85,7 @@ export function viewportAnchor(layout: ArchitectureLayout, external: ReadonlySet
       y = clampY(wy / total);
       if (Math.hypot(previous.x - x, previous.y - y) < 0.01) break;
     }
-    return { x, y };
+    return { x: x + extraX, y: y + extraY };
   };
 }
 

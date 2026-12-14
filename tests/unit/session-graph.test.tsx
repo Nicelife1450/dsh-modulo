@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 import { SessionGraph } from '../../src/client/SessionGraph.tsx';
+import { wheelZoom, zoomAt } from '../../src/client/graph-viewport.ts';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
 vi.mock('../../src/client/use-architecture-layout.ts', () => ({
@@ -143,8 +144,94 @@ test('renders a nonempty graph without a default selection or module dropdown', 
   expectNoSelection(tree);
 });
 
+function graphViewport() {
+  return Object.assign(new EventTarget(), {
+    clientWidth: 300, clientHeight: 128, scrollTo: vi.fn(), scrollLeft: 0, scrollTop: 0,
+    clientLeft: 0, clientTop: 1, getBoundingClientRect: () => ({ left: 20, top: 10 }),
+    dataset: {} as Record<string, string>, setPointerCapture: vi.fn(),
+  });
+}
+
+test('holding and dragging pans the diagram without activating a node or blocking keyboard clicks', () => {
+  const view = graphViewport();
+  vi.stubGlobal('ResizeObserver', class { observe() {} });
+  try {
+    renderGraph(graph, vi.fn(), view);
+    const pointer = (type: string, x: number, y: number, time: number, button = 0) => {
+      const event = Object.assign(new Event(type), {
+        pointerId: 3, button, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y,
+      });
+      Object.defineProperty(event, 'timeStamp', { value: time });
+      view.dispatchEvent(event);
+    };
+    const click = (type = 'click', detail = 1) =>
+      view.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { detail }));
+    view.scrollLeft = 120;
+    view.scrollTop = 64;
+    pointer('pointerdown', 90, 90, 0, 2);
+    expect(view.setPointerCapture).not.toHaveBeenCalled();
+    pointer('pointerdown', 90, 90, 20);
+    expect(view.setPointerCapture).toHaveBeenCalledWith(3);
+    pointer('pointermove', 92, 91, 60);
+    expect(view.scrollLeft).toBe(120);
+    pointer('pointermove', 93, 90, 250);
+    expect(view.scrollLeft).toBe(117);
+    for (let step = 1; step <= 5; step++) pointer('pointermove', 93 + step * 0.4, 90, 250 + step);
+    expect(view.scrollLeft).toBe(115);
+    pointer('pointermove', 120, 70, 300);
+    expect(view).toMatchObject({ scrollLeft: 90, scrollTop: 84, dataset: { panning: 'true' } });
+    pointer('pointerup', 120, 70, 340);
+    expect(view.dataset.panning).toBeUndefined();
+    expect(click()).toBe(false);
+    expect(click('dblclick', 2)).toBe(false);
+    expect(click('click', 0)).toBe(true);
+    pointer('pointerdown', 120, 70, 400);
+    pointer('pointerup', 120, 70, 420);
+    expect(click()).toBe(true);
+    pointer('pointerdown', 120, 70, 450);
+    pointer('pointercancel', 120, 70, 480);
+    pointer('pointermove', 180, 120, 520);
+    expect(view).toMatchObject({ scrollLeft: 90, scrollTop: 84 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('the canvas consumes wheel events and accumulates zoom while React batches updates', () => {
+  const view = graphViewport();
+  vi.stubGlobal('ResizeObserver', class { observe() {} });
+  try {
+    renderGraph(graph, vi.fn(), view);
+    const wheel = (deltaY: number) => view.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), {
+      deltaY, deltaMode: 0, clientX: 100, clientY: 75,
+    }));
+    expect(wheel(0)).toBe(true);
+    expect(wheel(-100)).toBe(false);
+    expect(hooks.zoom).toBeGreaterThan(1);
+    const first = hooks.zoom as number;
+    wheel(-100);
+    expect(hooks.zoom).toBeGreaterThan(first);
+    wheel(100);
+    expect(hooks.zoom).toBeCloseTo(first);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('wheel zoom keeps the diagram point under the cursor when the viewport changes height', () => {
+  const view = { clientWidth: 400, clientHeight: 200, scrollLeft: 275, scrollTop: 100 };
+  const mouse = { x: 125, y: 60 };
+  const position = zoomAt(view, 1, 1.5, mouse);
+  // Diagram point (200, 60) must still land on the cursor in the taller viewport.
+  expect(position({ ...view, clientHeight: 300 })).toEqual({ left: 375, top: 180 });
+  expect(wheelZoom(1.59, -3, 1)).toBe(1.6);
+  expect(wheelZoom(0.46, 1, 2)).toBe(0.45);
+  expect(wheelZoom(0.25, 120, 0)).toBe(0.25);
+});
+
 test('fit follows the available viewport as the composer and sidebar resize', () => {
-  const viewport = { clientWidth: 300, clientHeight: 128, scrollTo: vi.fn() };
+  const viewport = graphViewport();
+  hooks.zoom = 'fit';
   let resize!: () => void;
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { resize = callback; }
@@ -154,8 +241,9 @@ test('fit follows the available viewport as the composer and sidebar resize', ()
   try {
     const tree = renderGraph(graph, vi.fn(), viewport);
     resize();
+    viewport.scrollTo.mockClear();
     region(tree, labels.fit).props.onClick?.();
-    expect(viewport.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0 });
+    expect(viewport.scrollTo).toHaveBeenCalledWith({ top: 64, left: 120 });
     const dimensions = () => elements(region(renderGraph(graph), labels.graph))
       .find(element => element.props.className === 'modulo-uml-plane')?.props.style;
     // Layout fixture is 240 × 256. Height is limiting until the sidebar opens.

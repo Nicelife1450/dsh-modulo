@@ -111,17 +111,26 @@
   /* The host publishes the space above its sticky composer. Let the actual
      toolbar and legend (including wrapped rows) take their space first. */
   box-sizing: content-box;
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
+  overflow-anchor: none;
+  scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
   border-block: 1px solid var(--modulo-line);
   background-color: color-mix(in srgb, var(--modulo-canvas) 60%, var(--modulo-paper));
   background-image: radial-gradient(circle, color-mix(in srgb, var(--modulo-wire) 18%, transparent) .8px, transparent 1px);
   background-size: 18px 18px;
 }
+.modulo-uml-viewport[data-panning] { cursor: grabbing; }
+.modulo-uml-viewport[data-panning] .modulo-uml-node { cursor: grabbing; }
 .modulo-layout-status { padding: 24px 16px; color: var(--modulo-muted); font-size: 13px; text-align: center; width: 100%; }
-.modulo-uml-plane { flex: none; overflow: clip; position: relative; margin: auto; }
+/* Extend the scroll range by half a viewport on every side, even at fit. */
+.modulo-uml-space { position: absolute; left: 100%; top: 100%; pointer-events: none; }
+.modulo-uml-plane { position: absolute; left: 50%; top: 50%; overflow: clip; }
 .modulo-uml-board { position: absolute; transform-origin: top left; }
 .modulo-uml-wires { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .modulo-uml-wires > path, .modulo-uml-edge-sample {

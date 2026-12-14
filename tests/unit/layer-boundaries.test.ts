@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -137,6 +138,18 @@ describe('production dependency boundaries', () => {
     }, { baseUrl: '.', paths: { '@missing/*': ['src/not-there/*'] } });
     expect(codes(checkLayers({ rootDir }))).toEqual(expect.arrayContaining(['UNCLASSIFIED', 'UNCLASSIFIED_IMPORT', 'UNRESOLVED_INTERNAL']));
     expect(checkLayers({ rootDir }).ok).toBe(false);
+  });
+
+  test('distinguishes a project file from a sibling project with the same path prefix', () => {
+    const directory = fixture({
+      'app/tsconfig.json': JSON.stringify({ extends: '../tsconfig.json', include: ['src/**/*'] }),
+      'app/src/client/index.ts': `import './nested/view.ts'; import '../../../app-extra/src/client/view.ts';`,
+      'app/src/client/nested/view.ts': 'export {};',
+      'app-extra/src/client/view.ts': 'export {};',
+    });
+    const result = checkLayers({ rootDir: path.join(directory, 'app') });
+    expect(result.edges.map(edge => edge.to)).toEqual(['src/client/nested/view.ts']);
+    expect(codes(result)).toEqual(['UNRESOLVED_INTERNAL']);
   });
 
   test.each([`import(name);`, `require('./' + name);`, 'import(`./${name}.ts`);'])('rejects computed module loads: %s', statement => {
@@ -301,6 +314,16 @@ describe('production dependency boundaries', () => {
   test.each(['read() {}', 'public save() {}', 'watch = () => {}', 'get state() { return 0; }'])('rejects public ProjectService intermediate %s', member => {
     const rootDir = fixture({ 'src/host/project-service.ts': `export class ProjectService { ${member} }` });
     expect(codes(checkLayers({ rootDir }))).toEqual(['PUBLIC_API']);
+  });
+
+  test('checks dependencies when the CLI is launched through a directory link', () => {
+    const directory = fixture({ 'src/legacy.ts': 'export {};' });
+    const link = path.join(directory, 'linked scripts');
+    symlinkSync(path.resolve(import.meta.dirname, '../../scripts'), link, 'junction');
+    const result = spawnSync(process.execPath, [path.join(link, 'check-layers.mjs'), directory], { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('[UNCLASSIFIED]');
   });
 
   test('supports CLI success, failure, explicit tsconfig and usage errors', () => {

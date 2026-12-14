@@ -7,15 +7,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { builtinModules } from 'node:module';
 import ts from 'typescript';
 
-const normalize = value => value.split(path.sep).join('/');
-const inside = (parent, child) => child === parent || child.startsWith(`${parent}${path.sep}`);
 const codeFile = /\.(?:[cm]?[jt]sx?)$/u;
 const builtins = new Set(builtinModules.map(name => name.replace(/^node:/u, '')));
 const browserPackages = new Set(['@deepseek-ai/dsh-typert-protocol', '@deepseek-ai/dsh-util-workspace-path']);
+
+function isInternalPath(relativePath) {
+  const parts = relativePath.split('/');
+  return !path.isAbsolute(relativePath) && parts[0] !== '..' && !parts.includes('node_modules');
+}
 
 function layer(file) {
   if (file.startsWith('src/client/')) return 'client';
@@ -79,7 +81,7 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
   const configPath = path.resolve(rootDir, tsconfigPath);
   const diagnostics = [];
   const edges = [];
-  const relative = file => normalize(path.relative(rootDir, file));
+  const relative = file => path.relative(rootDir, file).split(path.sep).join('/');
   const report = (code, file, node, message) => {
     const position = node?.getSourceFile().getLineAndCharacterOfPosition(node.getStart());
     diagnostics.push({ code, file: relative(file), line: (position?.line ?? 0) + 1,
@@ -106,7 +108,7 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
   }
   walk(path.join(rootDir, 'src'));
   const resolutionCache = ts.createModuleResolutionCache(rootDir, value => value, config.options);
-  const sourceSet = new Set(sources);
+  const sourceSet = new Set(sources.map(relative));
   for (const file of sources) {
     const from = relative(file);
     if (!layer(from)) report('UNCLASSIFIED', file, undefined, `Production file ${from} has no layer.`);
@@ -128,15 +130,14 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
       // CSS and other static assets still obey boundaries, although TS may not resolve them.
       const direct = specifier.startsWith('.') ? path.resolve(path.dirname(file), specifier) : undefined;
       const target = resolved?.resolvedFileName ?? (direct && fs.existsSync(direct) && fs.statSync(direct).isFile() ? direct : undefined);
-      const internal = target && inside(rootDir, target) && !normalize(path.relative(rootDir, target)).split('/').includes('node_modules');
+      const to = target && relative(target);
       const alias = Object.keys(config.options.paths ?? {}).some(pattern => {
         const star = pattern.indexOf('*');
         return star < 0 ? specifier === pattern : specifier.startsWith(pattern.slice(0, star)) && specifier.endsWith(pattern.slice(star + 1));
       });
-      if (internal) {
-        const to = relative(target);
+      if (to !== undefined && isInternalPath(to)) {
         edges.push({ from, to, specifier, typeOnly, external: false });
-        if (!sourceSet.has(target) || !layer(to)) {
+        if (!sourceSet.has(to) || !layer(to)) {
           report('UNCLASSIFIED_IMPORT', file, node, `Import ${specifier} resolves to unclassified internal file ${to}.`);
         } else if (!allowed(layer(from), layer(to), to)) {
           report('LAYER', file, node, `${from} may not depend on ${to}${typeOnly ? ' (type-only)' : ''}.`);
@@ -224,7 +225,7 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
     runtime.get(edge.from).push(edge);
   }
   // Every contract must be independently browser-safe, even without a current client importer.
-  const pending = sources.map(relative).filter(file => layer(file) === 'client' || layer(file) === 'contracts');
+  const pending = [...sourceSet].filter(file => layer(file) === 'client' || layer(file) === 'contracts');
   const reached = new Set();
   while (pending.length) {
     const from = pending.pop();
@@ -257,7 +258,7 @@ export function runCli(args = process.argv.slice(2)) {
   return result.ok ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   try { process.exitCode = runCli(); }
   catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
 }
