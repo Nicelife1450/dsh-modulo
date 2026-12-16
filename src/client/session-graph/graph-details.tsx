@@ -1,17 +1,17 @@
 import type { ReactNode } from 'react';
-import type { ArchitectureGraph, umlRelationshipKinds } from '../../contracts/architecture-protocol.ts';
+import type { ArchitectureGraph, FileState } from '../../contracts/architecture-protocol.ts';
 import { memberGroups } from '../architecture-layout.ts';
+import type { SessionGraphLabels as Labels } from './labels.ts';
+import { fileLabel } from './source-review.tsx';
 
 type MemberGroup = ReturnType<typeof memberGroups>[number];
-export type GraphDetailLabel = 'details' | 'sourcePaths' | 'sourceDirectory' | 'openSourceFailed' | 'outgoing' | 'incoming' |
-  'none' | 'attributes' | 'operations' | 'fileMembers' | 'class' | 'interface' | 'externalFile' | typeof umlRelationshipKinds[number];
-type Labels = Readonly<Record<GraphDetailLabel, string>>;
 
 interface GraphDetailsProps {
   readonly id: string;
   readonly selected: ArchitectureGraph['modules'][number];
   readonly dependencies: ArchitectureGraph['dependencies'];
   readonly names: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, FileState>;
   readonly labels: Labels;
   readonly icon?: ReactNode;
   readonly isPackage: boolean;
@@ -27,20 +27,22 @@ export function groupTitle(group: MemberGroup, labels: Labels) {
   </>;
 }
 
-export function GraphDetails({ id, selected, dependencies, names, labels, icon, isPackage, external,
+export function GraphDetails({ id, selected, dependencies, names, labels, icon, isPackage, external, files,
   failedPath, sourceAddress, onOpenSource }: GraphDetailsProps) {
   const groups = memberGroups(selected);
 
   function sourcePath(path: string) {
-    const address = sourceAddress(path);
+    const file = files.get(path);
+    const address = file?.status === 'missing' || file?.reason === 'unreadable' ? undefined : sourceAddress(path);
     const location = <code>{path}</code>;
-    if (address === undefined) return location;
-    return <a className="modulo-source-link" href={address}
+    return <>{address === undefined ? location : <a className="modulo-source-link" href={address}
       onAuxClick={event => event.preventDefault()}
       onClick={event => {
         event.preventDefault();
         onOpenSource(path);
-      }}>{location}</a>;
+      }}>{location}</a>}
+      {file && <span className="modulo-file-status" data-state={file.status}>{fileLabel(file, labels)}</span>}
+    </>;
   }
 
   function field(label: string, entries: readonly string[], render?: (entry: string) => ReactNode) {

@@ -3,6 +3,8 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 import { SessionGraph } from '../../src/client/session-graph/session-graph.tsx';
 import { GraphDetails } from '../../src/client/session-graph/graph-details.tsx';
+import { en } from '../../src/client/session-graph/labels.ts';
+import { groupSources, SourceReview, type ReviewState } from '../../src/client/session-graph/source-review.tsx';
 import { wheelZoom, zoomAt } from '../../src/client/session-graph/graph-viewport.ts';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
@@ -49,6 +51,7 @@ vi.mock('react', async importOriginal => {
 });
 
 const labels = {
+  ...en,
   graph: 'Architecture graph', details: 'Module details', sourcePaths: 'Source paths',
   sourceDirectory: 'Source directory', openSourceHint: 'Double-click to open', openSourceFailed: 'Could not open the source path',
   outgoing: 'Depends on', incoming: 'Used by', none: 'None', noModules: 'No modules',
@@ -88,6 +91,7 @@ type Element = ReactElement<{
   disabled?: boolean;
   style?: React.CSSProperties;
   'aria-current'?: string;
+  'aria-description'?: string;
   'aria-label'?: string;
   'aria-pressed'?: boolean;
 }>;
@@ -127,9 +131,9 @@ beforeEach(() => {
   hooks.viewportSize = { width: 0, height: 0 };
 });
 
-function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn(), viewport?: { clientWidth: number; clientHeight: number }) {
+function renderGraph(input: ArchitectureGraph, openResourceIn = vi.fn(), viewport?: { clientWidth: number; clientHeight: number }, review?: ReviewState) {
   const sourceNavigation = createSourceNavigation({ openResourceIn }, 'shop' as Parameters<typeof createSourceNavigation>[1]);
-  const rendered = SessionGraph({ graph: input, labels, sourceNavigation,
+  const rendered = SessionGraph({ graph: input, labels, sourceNavigation, review, onRecheck: vi.fn(),
     requestedDirectory: hooks.directory, onDirectoryChange: directory => { hooks.directory = directory; } });
   if (viewport) {
     const canvas = region(rendered, labels.graph) as Element & { props: { ref: { current: typeof viewport } } };
@@ -154,6 +158,27 @@ test('renders a nonempty graph without a default selection or module dropdown', 
   expect(cardNames(tree)).toEqual(['Orders', 'Payments']);
   expect(elements(tree).some(item => item.type === 'select')).toBe(false);
   expectNoSelection(tree);
+});
+
+test('marks file cards and lists status and reasons without changing the diagram scale', () => {
+  hooks.selected = 'orders';
+  hooks.zoom = 1.15;
+  const state = { sessionId: 'shop', revision: 4, staleEvidence: [],
+    files: [{ path: 'src/orders.ts', status: 'unknown' as const, reason: 'noBaseline' as const },
+      { path: 'src/payments.ts', status: 'missing' as const }],
+    discovery: { added: ['src/new.ts'], unmapped: ['src/old.ts'], skipped: ['src/private'] } };
+  const tree = renderGraph(graph, vi.fn(), undefined, state);
+  expect(region(tree, 'Orders').props['aria-description']).toContain(en.noBaseline);
+  expect(region(tree, 'Payments').props['aria-description']).toBe(en.missing);
+  expect(region(tree, 'Payments').props.onDoubleClick).toBeUndefined();
+  expect(strings(region(tree, labels.details))).toContain('Unknown · No saved fingerprint');
+  expect(boardTransform(tree)).toBe('scale(1.15)');
+  expect(groupSources(state).map(group => group.category)).toEqual(['missing', 'added', 'unmapped', 'unknown', 'skipped']);
+  for (const result of [state, 'checking', 'failed'] as const) {
+    const isolated = renderGraph({ ...graph, dependencies: [] }, vi.fn(), undefined, result);
+    expect(elements(isolated).some(item => item.type === SourceReview)).toBe(true);
+    expect(strings(isolated)).toContain(labels.noModules);
+  }
 });
 
 function graphViewport() {
@@ -672,7 +697,8 @@ test('shows an empty display and clears the saved directory when all files becom
   const rendered = renderGraph({
     sourceRoot: 'src', modules: [{ ...graph.modules[0]!, sourcePaths: ['src/client/orders.ts'] }], dependencies: [],
   });
-  expect(strings(rendered)).toEqual([labels.noModules]);
+  expect(strings(rendered)).toContain(labels.noModules);
+  expect(elements(rendered).some(element => element.props.className === 'modulo-uml-board')).toBe(false);
   expect(elements(rendered).some(element => element.type === 'select')).toBe(false);
   expect(hooks.directory).toBeUndefined();
 });

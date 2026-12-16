@@ -57,7 +57,7 @@ test('registers a read-only conversation tab and restores the last directory for
   }>;
   const register = vi.fn<(entry: Entry, component: (props: { sessionId: string }) => Tab) => void>();
   const openResourceIn = vi.fn();
-  const registerLocale = vi.fn<(namespace: string, locale: string, dictionary: Record<string, string>) => void>();
+  const registerLocale = vi.fn();
   const empty: SessionArchitecture = { sessionId: 'tools', revision: 0, graph: null };
   const open = vi.fn(async function* () { yield empty; });
   const ctx = new Context();
@@ -71,10 +71,11 @@ test('registers a read-only conversation tab and restores the last directory for
     await ctx.plugin(clientGateway);
     const client = ctx.plugin(browser.exports);
     await client;
-    expect(registerLocale).toHaveBeenCalledExactlyOnceWith('modulo', 'en', expect.objectContaining({
-      title: 'Project architecture', fileMembers: 'Module scope', dependency: 'Dependency', retry: 'Retry',
-      hideExternal: 'Hide external dependencies', showExternal: 'Show external dependencies',
-    }));
+    expect(registerLocale).toHaveBeenCalledExactlyOnceWith('modulo', {
+      en: expect.objectContaining({ title: 'Project architecture', fileMembers: 'Module scope', dependency: 'Dependency', retry: 'Retry',
+        hideExternal: 'Hide external dependencies', showExternal: 'Show external dependencies' }),
+      zh: expect.objectContaining({ title: '项目架构', recheck: '重新检查源码', modified: '已修改' }),
+    });
     expect(register).toHaveBeenCalledTimes(1);
     const [entry, component] = register.mock.calls[0]!;
     expect(entry).toMatchObject({ name: 'conversation.view', id: 'modulo', label: 'modulo' });

@@ -7,56 +7,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client';
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client';
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client';
 import { MODULO_ARCHITECTURE_CLIENT } from '../contracts/architecture-protocol.ts';
-import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
-import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
-import { subscribeArchitecture } from './architecture-subscription.ts';
+import type { ArchitectureRemote, ArchitectureReview, SessionArchitecture } from '../contracts/architecture-protocol.ts';
+import { requestReview, subscribeArchitecture } from './architecture-subscription.ts';
 import type { ArchitectureSubscription } from './architecture-subscription.ts';
 import { SessionGraph } from './session-graph/session-graph.tsx';
+import { en, zh, type SessionGraphLabels } from './session-graph/labels.ts';
 import { createSourceNavigation } from './source-navigation.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 
 export const inject = ['slots', 'locale', 'remote', 'sidebarRight'];
-
-const en = {
-  title: 'Project architecture',
-  loading: 'Loading architecture…',
-  reconnecting: 'Reconnecting to the architecture view…',
-  readFailed: 'Could not load the architecture.',
-  retry: 'Retry',
-  empty: 'Send /modulo-architecture in this chat to draw the diagram.',
-  graph: 'Architecture diagram',
-  attributes: 'Attributes',
-  operations: 'Operations',
-  dependency: 'Dependency',
-  association: 'Association',
-  associationDirection: 'Association (owner → referenced type)',
-  fileMembers: 'Module scope',
-  class: 'Class',
-  interface: 'Interface',
-  moreGroups: 'more',
-  generalization: 'Inheritance',
-  realization: 'Realization',
-  zoomIn: 'Zoom in',
-  zoomOut: 'Zoom out',
-  fit: 'Fit diagram',
-  layoutPending: 'Laying out the diagram…',
-  layoutFailed: 'Could not lay out the diagram.',
-  details: 'Module details',
-  sourcePaths: 'Source paths',
-  openSourceFailed: 'Could not open the source path in the sidebar.',
-  openSourceHint: 'Double-click to open',
-  sourceDirectory: 'Source directory',
-  scope: 'Architecture location',
-  hideExternal: 'Hide external dependencies',
-  showExternal: 'Show external dependencies',
-  package: 'Package',
-  externalFile: 'Outside this package',
-  workspace: 'Workspace',
-  outgoing: 'Depends on',
-  incoming: 'Used by',
-  none: 'None',
-  noModules: 'No connected files to display.',
-};
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { modulo: keyof typeof en }
@@ -88,7 +47,7 @@ interface TabProps {
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register('modulo', 'en', en), 'modulo: locale');
+  ctx.effect(() => ctx.locale.register('modulo', { en, zh }), 'modulo: locale');
   const remote = ctx.remote.modulo;
   // DSH unmounts inactive tabs. Keep the last package for each session in the Client registration.
   const directories = new Map<ConvViewProps['sessionId'], string>();
@@ -119,6 +78,12 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
 
   const { view, status } = connection;
   const graph = view?.graph;
+  const [check, setCheck] = useState(0);
+  const [review, setReview] = useState<{ view: SessionArchitecture; check: number; result: ArchitectureReview | 'failed' }>();
+  useEffect(() => {
+    if (view?.graph) return requestReview(remote, view, result => setReview({ view, check, result }));
+  }, [remote, view, check]);
+
   // SessionGraph normally discards stale paths, but it unmounts for an empty
   // project. Only a received snapshot can invalidate a remembered directory.
   useEffect(() => {
@@ -133,20 +98,12 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
       <p role="alert">{t('readFailed')}</p>
       <button type="button" onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
     </div>}
-    {view && !graph?.modules.length && <p>{t('empty')}</p>}
-    {graph && graph.modules.length > 0 && <SessionGraph graph={graph} sourceNavigation={sourceNavigation}
-      requestedDirectory={directory} onDirectoryChange={changeDirectory} labels={{
-      graph: t('graph'), details: t('details'), sourcePaths: t('sourcePaths'),
-      scope: t('scope'), package: t('package'), externalFile: t('externalFile'), workspace: t('workspace'),
-      hideExternal: t('hideExternal'), showExternal: t('showExternal'),
-      layoutPending: t('layoutPending'), layoutFailed: t('layoutFailed'),
-      openSourceFailed: t('openSourceFailed'), openSourceHint: t('openSourceHint'), sourceDirectory: t('sourceDirectory'),
-      outgoing: t('outgoing'), incoming: t('incoming'), none: t('none'), noModules: t('noModules'),
-      attributes: t('attributes'), operations: t('operations'), dependency: t('dependency'), association: t('association'),
-      associationDirection: t('associationDirection'), fileMembers: t('fileMembers'), class: t('class'), interface: t('interface'),
-      moreGroups: t('moreGroups'),
-      generalization: t('generalization'), realization: t('realization'), zoomIn: t('zoomIn'), zoomOut: t('zoomOut'), fit: t('fit'),
-    }} />}
+    {view && !graph && <p>{t('empty')}</p>}
+    {graph && <SessionGraph graph={graph} sourceNavigation={sourceNavigation}
+      requestedDirectory={directory} onDirectoryChange={changeDirectory}
+      labels={Object.fromEntries((Object.keys(en) as (keyof typeof en)[]).map(key => [key, t(key)])) as SessionGraphLabels}
+      review={review && review.view === view && review.check === check ? review.result : 'checking'}
+      onRecheck={() => setCheck(value => value + 1)} />}
   </section>;
 }
 
@@ -162,14 +119,14 @@ const panelStyle = `
   .modulo-session-panel p { margin: 0; overflow-wrap: anywhere; }
   .modulo-session-panel > p {
     padding: 20px;
-    border: 1px dashed var(--dsw-alias-border-l3);
+    border: 1px dashed var(--dsw-alias-border-l2);
     border-radius: 12px;
     color: var(--dsw-alias-label-secondary);
     font-size: 14px;
     text-align: center;
   }
-  .modulo-session-panel > div > button { padding: .375rem .625rem; border: 1px solid var(--dsw-alias-border-l3); border-radius: .5rem;
-    background: var(--dsw-alias-button-elevated-fill); color: inherit; font: inherit; }
+  .modulo-session-panel > div > button { padding: .375rem .625rem; border: 1px solid var(--dsw-alias-border-l2); border-radius: .5rem;
+    background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit; }
   .modulo-session-panel > div > button { cursor: pointer; }
-  .modulo-session-panel > div > button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+  .modulo-session-panel > div > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 `;

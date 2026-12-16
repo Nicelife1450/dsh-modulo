@@ -7,18 +7,15 @@ import { viewportAnchor } from '../architecture-transition.ts';
 import type { SourceNavigation } from '../source-navigation.ts';
 import { bindGraphPan, graphOrigin, maxZoom, minZoom, wheelZoom, zoomAt } from './graph-viewport.ts';
 import { pascalCase, projectArchitecture, scopeBreadcrumb, withoutExternal } from './architecture-scope.ts';
-import { GraphDetails, groupTitle, type GraphDetailLabel } from './graph-details.tsx';
+import { GraphDetails, groupTitle } from './graph-details.tsx';
+import { fileLabel, SourceReview, type ReviewState } from './source-review.tsx';
+import type { SessionGraphLabels } from './labels.ts';
 import { memberLabel } from './member-label.ts';
 import styles from './session-graph.css';
+import reviewStyles from './source-review.css';
 
 type Relationship = typeof umlRelationshipKinds[number];
 type Edge = ArchitectureGraph['dependencies'][number];
-
-type Label = GraphDetailLabel | 'graph' | 'openSourceHint' | 'noModules' | 'hideExternal' | 'showExternal' |
-  'moreGroups' | 'associationDirection' | 'zoomIn' | 'zoomOut' | 'fit' | 'scope' | 'package' | 'workspace' |
-  'layoutPending' | 'layoutFailed';
-
-export type SessionGraphLabels = Readonly<Record<Label, string>>;
 
 export interface SessionGraphProps {
   readonly graph: ArchitectureGraph;
@@ -26,6 +23,8 @@ export interface SessionGraphProps {
   readonly sourceNavigation: SourceNavigation;
   readonly requestedDirectory?: string;
   readonly onDirectoryChange: (directory: string | undefined) => void;
+  readonly review?: ReviewState;
+  readonly onRecheck?: () => void;
 }
 
 function MemberPreview({ members, label }: { members: readonly string[]; label: string }) {
@@ -65,7 +64,8 @@ function EdgeMarker({ id, triangle, active }: { id: string; triangle: boolean; a
   </marker>;
 }
 
-export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requestedDirectory, onDirectoryChange }: SessionGraphProps) {
+export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requestedDirectory, onDirectoryChange,
+  review, onRecheck }: SessionGraphProps) {
   const id = useId();
   const detailId = `${id}-details`;
   const viewport = useRef<HTMLDivElement>(null);
@@ -73,6 +73,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const origin = useRef<ReturnType<typeof graphOrigin>>(undefined);
   const wheel = useRef<{ scale: number; position: ReturnType<typeof zoomAt> }>(undefined);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
+  // Use all saved paths here, before projecting a directory or hiding external nodes.
+  const files = useMemo(() => new Map(typeof review === 'object' ? review.files.map(file => [file.path, file]) : []), [review]);
   type Interaction = {
     zoom?: number;
     hideExternal?: boolean;
@@ -202,7 +204,11 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     }
   }, [ready, scale, full.graph, viewportSize]);
 
-  if (!graph.modules.length) return <p>{labels.noModules}</p>;
+  const reviewBar = review && onRecheck && <SourceReview state={review} labels={labels} navigation={sourceNavigation} onRecheck={onRecheck} />;
+  if (!graph.modules.length) return <div className="modulo-session-graph">
+    <style>{`${styles}\n${reviewStyles}`}</style>
+    <div className="modulo-uml-frame">{reviewBar}<p className="modulo-layout-status">{labels.noModules}</p></div>
+  </div>;
 
   const planeSize = ready && { width: Math.ceil(ready.width * scale), height: Math.ceil(ready.height * scale) };
   const breadcrumbs = savedGraph.sourceRoot !== undefined && scope.directory !== undefined
@@ -270,7 +276,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   }
 
   return <div className="modulo-session-graph">
-    <style>{`${styles}\n${externalRevealStyles}`}</style>
+    <style>{`${styles}\n${reviewStyles}\n${externalRevealStyles}`}</style>
     <div className="modulo-uml-frame">
       <div className="modulo-uml-tools">
         {breadcrumbs.length > 0 && <nav className="modulo-scope" aria-label={labels.scope}>
@@ -297,6 +303,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
             onClick={() => setZoom(Math.min(maxZoom, scale + 0.15))}>+</button>
         </div>
       </div>
+      {reviewBar}
       {/* Reserve natural height so a later Fit can use the full available space. */}
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}
         style={{ flexBasis: ready && Math.ceil(ready.height * Math.max(1, scale)) }}>
@@ -324,7 +331,10 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
               const outside = scope.external.has(module.id);
               const primaryPath = module.sourceDirectory === undefined && module.sourcePaths.length === 1
                 ? module.sourcePaths[0] : undefined;
-              const target = packagePath ?? primaryPath;
+              const file = primaryPath ? files.get(primaryPath) : undefined;
+              const openPath = file?.status === 'missing' || file?.reason === 'unreadable' ? undefined : primaryPath;
+              const target = packagePath ?? openPath;
+              const status = file ? fileLabel(file, labels) : undefined;
               const title = target ? `${module.name}\n${labels.openSourceHint} ${target}` : module.name;
               const groups = memberGroups(module);
               const remainingGroups = groups.length - groupPreviewLimit;
@@ -332,8 +342,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                 className="modulo-uml-node" data-package={packagePath !== undefined} data-external={outside}
                 disabled={outside && (moving || hideExternal)}
                 data-external-index={externalIndices.get(module.id)}
-                title={title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
-                aria-description={packagePath ? labels.package : undefined} aria-controls={selected ? detailId : undefined}
+                title={status ? `${title}\n${status}` : title} aria-label={outside ? `${names.get(module.id)} · ${labels.externalFile}` : names.get(module.id)}
+                aria-description={packagePath ? labels.package : status} aria-controls={selected ? detailId : undefined}
                 aria-pressed={selected?.id === module.id} style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
                 onClick={() => select(selected?.id === module.id ? undefined : module.id)}
                 aria-keyshortcuts={packagePath ? 'Enter' : undefined}
@@ -343,9 +353,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                   enterDirectory(packagePath);
                 } : undefined}
                 onDoubleClick={packagePath ? () => enterDirectory(packagePath) :
-                  primaryPath ? () => {
+                  openPath ? () => {
                     select(module.id);
-                    showSource(module.id, primaryPath);
+                    showSource(module.id, openPath);
                   } : undefined}>
                 {packagePath ? <span className="modulo-uml-package" style={{ paddingTop: packageTabHeight }}>
                   <span className="modulo-uml-package-tab" style={{ width: packageTabWidth, height: packageTabHeight + 1 }} aria-hidden="true" />
@@ -355,6 +365,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
                 </span> : <>
                   <span className="modulo-uml-node-header">
                     <Icon name="file" />
+                    {file && file.status !== 'unchanged' && <span className="modulo-state-mark" data-state={file.status} aria-hidden="true">
+                      {file.status === 'missing' ? '!' : file.status === 'unknown' ? '?' : '•'}
+                    </span>}
                     {groups.length > 0 ? outside && <span className="modulo-uml-stereotype">{labels.externalFile}</span> :
                       (outside || module.uml?.kind !== 'class') && <span className="modulo-uml-stereotype">
                         {module.uml?.kind !== 'class' && `«${module.uml?.kind ?? 'module'}»`}
@@ -400,7 +413,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
         </li>)}
       </ul>}
     </div>
-    {selected && <GraphDetails id={detailId} selected={selected} dependencies={graph.dependencies} names={names} labels={labels}
+    {selected && <GraphDetails id={detailId} selected={selected} dependencies={graph.dependencies} names={names} labels={labels} files={files}
       icon={<Icon name={selectedPackage ? 'package' : 'file'} />} isPackage={selectedPackage} external={selectedOutside}
       failedPath={failedSource?.moduleId === selected.id ? failedSource.path : undefined}
       sourceAddress={sourceNavigation.address} onOpenSource={path => showSource(selected.id, path)} />}

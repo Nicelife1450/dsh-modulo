@@ -1,13 +1,14 @@
 .modulo-session-graph {
-  --modulo-accent: var(--dsw-alias-state-business-primary);
-  --modulo-line: var(--dsw-alias-border-l3);
+  --modulo-accent: var(--dsw-alias-brand-primary);
+  --modulo-line: var(--dsw-alias-border-l2);
   --modulo-muted: var(--dsw-alias-label-secondary);
   --modulo-paper: var(--dsw-alias-bg-base);
-  --modulo-canvas: var(--dsw-alias-bg-module-platform);
+  --modulo-canvas: var(--dsw-alias-bg-layer-1);
+  --modulo-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
   --modulo-wire: color-mix(in srgb, var(--modulo-muted) 86%, var(--modulo-accent));
   --modulo-tint: color-mix(in srgb, var(--modulo-accent) 9%, var(--modulo-paper));
   --modulo-stroke: color-mix(in srgb, var(--modulo-accent) 22%, var(--modulo-line));
-  --modulo-shadow: 0 2px 5px rgb(23 45 86 / 6%), 0 1px 2px rgb(23 45 86 / 4%);
+  --modulo-shadow: 0 2px 5px var(--modulo-hover), 0 1px 2px var(--modulo-hover);
   display: grid;
   gap: 0.875rem;
   min-width: 0;
@@ -27,7 +28,7 @@
   display: flex;
   flex-direction: column;
   max-block-size: max(12rem, var(--modulo-room));
-  box-shadow: 0 2px 8px rgb(23 45 86 / 4%);
+  box-shadow: 0 2px 8px var(--modulo-hover);
 }
 .modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
 .modulo-uml-tools { flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
@@ -56,7 +57,7 @@
   border-color: var(--modulo-stroke);
   color: var(--modulo-accent);
 }
-.modulo-toggle-external:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.modulo-toggle-external:hover { background: var(--modulo-hover); }
 .modulo-scope { flex: 1 1 10rem; display: flex; align-items: center; gap: 3px; min-width: 0; }
 .modulo-scope > .modulo-icon { margin-left: 3px; width: 18px; height: 18px; }
 .modulo-scope ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; list-style: none; margin: 0; padding: 0; }
@@ -76,11 +77,11 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--dsw-alias-link);
+  color: var(--modulo-accent);
   font: inherit;
   cursor: pointer;
 }
-.modulo-scope button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.modulo-scope button:hover { background: var(--modulo-hover); }
 .modulo-uml-zoom { flex: none; }
 .modulo-uml-zoom button {
   appearance: none;
@@ -103,7 +104,7 @@
 }
 .modulo-uml-zoom .modulo-icon { color: var(--modulo-muted); }
 .modulo-uml-zoom button:is(:first-child, :last-child) { font-size: 17px; }
-.modulo-uml-zoom button:enabled:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.modulo-uml-zoom button:enabled:hover { background: var(--modulo-hover); }
 .modulo-uml-zoom button:disabled { opacity: 0.45; cursor: default; }
 .modulo-session-graph :focus-visible { outline: 2px solid var(--modulo-accent); outline-offset: -2px; }
 
@@ -127,7 +128,7 @@
 }
 .modulo-uml-viewport[data-panning] { cursor: grabbing; }
 .modulo-uml-viewport[data-panning] .modulo-uml-node { cursor: grabbing; }
-.modulo-layout-status { padding: 24px 16px; color: var(--modulo-muted); font-size: 13px; text-align: center; width: 100%; }
+.modulo-layout-status { box-sizing: border-box; padding: 24px 16px; color: var(--modulo-muted); font-size: 13px; text-align: center; width: 100%; }
 /* Extend the scroll range by half a viewport on every side, even at fit. */
 .modulo-uml-space { position: absolute; left: 100%; top: 100%; pointer-events: none; }
 .modulo-uml-plane { position: absolute; left: 50%; top: 50%; overflow: clip; }
@@ -337,11 +338,11 @@
 }
 .modulo-uml-relationship-list li + li { margin-block-start: 4px; }
 .modulo-source-link {
-  color: var(--dsw-alias-link);
+  color: var(--modulo-accent);
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.modulo-source-link:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.modulo-source-link:focus-visible { outline: 2px solid var(--modulo-accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .modulo-uml-node, .modulo-uml-wires > path { transition: none; }
