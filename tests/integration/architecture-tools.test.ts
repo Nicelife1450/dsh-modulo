@@ -129,6 +129,15 @@ test('reviews and updates only inspected files, keeping unreviewed changes and p
     const edges = [{ from: 'orders', to: 'tax' }, { from: 'tax', to: 'payments' }];
     await expect(update([orders, tax], edges)).resolves.toMatchObject({ isError: false,
       value: { revision: 2, moduleCount: 3, dependencyCount: 2 } });
+    expect((await current()).value).not.toHaveProperty('diff');
+    const compared = await call(ctx, agent, 'modulo_review_architecture', { includeChanges: true });
+    expect(compared).toMatchObject({ isError: false, value: { revision: 2, diff: {
+      fromRevision: 1, nodes: [{ change: 'added', id: 'tax' }], edges: expect.arrayContaining([
+        expect.objectContaining({ from: 'orders', to: 'tax', change: 'added' }),
+        expect.objectContaining({ from: 'orders', to: 'payments', change: 'removed' }),
+        expect.objectContaining({ from: 'tax', to: 'payments', change: 'added' }),
+      ]),
+    } } });
     await expect(current()).resolves.toMatchObject({ isError: false, value: { revision: 2,
       files: [{ path: 'src/payments/index.ts', status: 'modified' }], discovery: { added: ['src/later.ts'] },
     } });

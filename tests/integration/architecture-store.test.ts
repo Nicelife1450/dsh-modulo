@@ -214,6 +214,38 @@ it('publishes private fingerprints atomically and rechecks without writing or re
   });
 });
 
+it('returns only the latest structural comparison, handles a rename and keeps previous excerpts out of storage', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    const review = () => projects.reviewForBrowser({ sessionId: agent.id }, invocation(browser, run.signal));
+    const module = authoredGraph.modules[0]!;
+    const file = join(project, module.sourcePaths[0]!);
+    const text = 'const firstExcerpt = true';
+    const cited = { ...authoredGraph, dependencies: [{ ...authoredGraph.dependencies[0], evidence: { line: 1, text } }] };
+    await writeFile(file, text);
+    await projects.saveForAgent(cited, run);
+    expect((await review()).diff).toBeUndefined();
+    await writeFile(file, `// comment\n${text}`);
+    await projects.updateForAgent({ ...cited, modules: [module],
+      dependencies: [{ ...cited.dependencies[0], evidence: { line: 2, text } }] }, [], run);
+    expect((await review()).diff).toEqual({ fromRevision: 1, nodes: [], edges: [] });
+    const moved = { ...module, sourcePaths: ['src/moved.ts'] };
+    await rename(file, join(project, 'src/moved.ts'));
+    await projects.updateForAgent({ sourceRoot: 'src', modules: [moved], dependencies: [] }, [], run);
+    const expected = { fromRevision: 2, nodes: [{ id: module.id, change: 'modified', fields: ['sourcePaths'],
+      before: { name: module.name, paths: module.sourcePaths }, after: { name: moved.name, paths: moved.sourcePaths } }],
+      edges: [{ from: 'orders', to: 'payments', change: 'removed', before: { kind: 'dependency' } }] };
+    expect((await review()).diff).toEqual(expected);
+    expect(await readFile(join(project, graphPath), 'utf8')).not.toContain(text);
+    expect(await projects.getForAgent(run)).not.toHaveProperty('diff');
+    const reopened = new ProjectService(ctx);
+    try {
+      expect((await reopened.reviewForAgent(run)).diff).toEqual(expected);
+    } finally { reopened.close(); }
+  });
+});
+
 it('distinguishes new and previously unmapped sources without moving the scan baseline on read', async () => {
   await withProject(async (ctx, projects, project) => {
     const agent = await createAgent(ctx, project);

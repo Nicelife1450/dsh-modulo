@@ -4,18 +4,21 @@ import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
 import { z, ZodError } from 'zod';
 import { ArchitectureStore, projectArchitecturePath } from '../persistence/architecture-store.ts';
 import { authoredArchitectureGraphSchema, authoredGraphFields, projectArchitectureSchema } from '../contracts/architecture-model.ts';
+import { architectureDiffSchema } from '../contracts/architecture-diff.ts';
 import type { SessionArchitecture } from '../contracts/architecture-model.ts';
 import type { ArchitectureRequest, ArchitectureReview } from '../contracts/architecture-protocol.ts';
 import { reviewArchitectureSources, verifyArchitectureSources } from './architecture-sources.ts';
 import { mergeArchitecture, mergeFingerprints } from './architecture-update.ts';
+import { compareArchitecture } from './architecture-diff.ts';
 import { ProjectAccessError, ProjectValidationError } from './project-errors.ts';
 import { SessionAccess } from './session-access.ts';
 import { discoverSources } from './source-discovery.ts';
 
-// These fields are private to the project file, including for legacy records.
+// Publish only the structural comparison and derived file states through the review endpoint.
 const storedRecord = projectArchitectureSchema.extend({
   fingerprints: z.array(z.strictObject({ path: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/u) })).optional(),
   inventory: z.strictObject({ paths: z.array(z.string()), skipped: z.array(z.string()) }).optional(),
+  diff: architectureDiffSchema.optional(),
 });
 
 function parseRecord(text: string) {
@@ -80,7 +83,8 @@ export class ProjectService {
       // An incremental review cannot establish when unrelated, unmapped files appeared.
       const inventory = removeIds ? previous?.inventory : await discoverSources(this.ctx.fs, policy.workspaceRoot, graph.sourceRoot, signal);
       const revision = (previous?.revision ?? 0) + 1;
-      const record = storedRecord.parse({ revision, graph, fingerprints, inventory });
+      const diff = previous && compareArchitecture(previous.graph, graph, previous.revision);
+      const record = storedRecord.parse({ revision, graph, fingerprints, inventory, diff });
       return { text: `${JSON.stringify(record, null, 2)}\n`,
         result: { revision, moduleCount: graph.modules.length, dependencyCount: graph.dependencies.length } };
     }, signal);
@@ -94,7 +98,7 @@ export class ProjectService {
   private async review(workspace: string, sessionId: string, signal: AbortSignal): Promise<ArchitectureReview> {
     const text = await this.store.read(workspace, signal);
     if (text === undefined) return { sessionId, revision: 0, files: [], staleEvidence: [] };
-    const { graph, revision, fingerprints, inventory } = parseRecord(text);
+    const { graph, revision, fingerprints, inventory, diff } = parseRecord(text);
     const result = await reviewArchitectureSources(this.ctx.fs, workspace, graph, fingerprints, signal);
     if (!graph.sourceRoot) return { sessionId, revision, ...result };
     const { paths, skipped } = await discoverSources(this.ctx.fs, workspace, graph.sourceRoot, signal);
@@ -107,7 +111,7 @@ export class ProjectService {
       const uncertain = !inventory || inventory.skipped.some(dir => dir === '.' || path.startsWith(`${dir}/`));
       (uncertain || known.has(path) ? unmapped : added).push(path);
     }
-    return { sessionId, revision, ...result, discovery: { added, unmapped, skipped } };
+    return { sessionId, revision, ...result, discovery: { added, unmapped, skipped }, ...(diff && { diff }) };
   }
 
   async reviewForAgent(execution: ToolRunContext) {

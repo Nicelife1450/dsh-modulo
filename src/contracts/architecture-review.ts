@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { architectureDiffSchema } from './architecture-diff.ts';
 
 // A check describes one saved graph. File contents and hashes stay on the Host.
 const fileState = z.strictObject({
@@ -12,6 +13,7 @@ export const architectureReviewSchema = z.strictObject({
   revision: z.int().nonnegative(),
   files: z.array(fileState),
   staleEvidence: z.array(z.int().nonnegative()),
+  diff: architectureDiffSchema.optional(),
   discovery: z.strictObject({
     added: z.array(z.string()),
     unmapped: z.array(z.string()),

@@ -59,4 +59,5 @@ declare module '@deepseek-ai/dsh-typert-protocol/types' {
 // Public browser-safe graph types; Host implementations are never re-exported here.
 export type { ArchitectureGraph, AuthoredArchitectureGraph, SavedArchitecture, SessionArchitecture } from './architecture-model.ts';
 export type { ArchitectureReview, FileState } from './architecture-review.ts';
+export type { ArchitectureDiff } from './architecture-diff.ts';
 export { umlRelationshipKinds } from './architecture-model.ts';

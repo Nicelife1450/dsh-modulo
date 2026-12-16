@@ -7,7 +7,7 @@ description: Builds or updates the shared architecture diagram for the current D
 
 1. Inspect the current project's source and respect the user's requested scope. Call `modulo_get_architecture` before updating the shared graph and reuse the IDs of modules that still represent the same code.
 2. Choose the source root that should be visible when the graph opens, such as `src`. Use `.` for the session workspace root when the relevant source spans several top-level directories. Include relevant source files even if they have no edges.
-3. For a saved graph, call `modulo_review_architecture` to check files and evidence. Compare the revision with the graph you read. Fetch it again if the revision changed. For a status question, report the findings without writing.
+3. For a saved graph, call `modulo_review_architecture` to check files and evidence. Compare the revision with the graph you read. Fetch it again if the revision changed. Set `includeChanges` to true for the last saved structural comparison. For a status question, report the findings without writing.
 4. For a new graph, a full redraw, a different source root or a legacy graph without `sourceRoot`, inspect every included file, its direct dependencies and its cross-file members. Convert legacy `uml` groups into `members` or named `declarations`. Save one node per file with verified file-to-file edges using `modulo_set_architecture`.
 5. For a targeted update, follow the incremental procedure below. Both save tools update the shared project file `.agents/modulo/architecture.json` and the project’s DSH panels. Summarize the saved revision and any remaining gaps.
 

@@ -118,12 +118,12 @@ export function registerArchitectureTools(ctx: Context, projects: ProjectService
     yield ctx.tools.register(defineTool({
       name: 'modulo_review_architecture',
       description: 'Check the saved graph against current source files without writing. Returns only changed, missing or unknown files, zero-based staleEvidence indices in the saved dependencies, and source discovery results.',
-      parameters: {},
+      parameters: { includeChanges: { type: 'boolean', description: 'Include the node and relationship changes from the most recent save if available.' } },
       output: { schema: graphToolSchema(architectureReviewSchema), render: renderJson },
       async execute(args, execution) {
-        rejectUnknownArguments(args, []);
-        const result = await projects.reviewForAgent(execution);
-        return { ...result, files: result.files.filter(file => file.status !== 'unchanged') };
+        rejectUnknownArguments(args, ['includeChanges']);
+        const { files, diff, ...result } = await projects.reviewForAgent(execution);
+        return { ...result, files: files.filter(file => file.status !== 'unchanged'), ...(args.includeChanges && diff ? { diff } : {}) };
       },
     }));
     yield ctx.tools.register(defineTool({
