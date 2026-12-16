@@ -24,7 +24,7 @@ Run `/modulo-architecture` in [DeepSeek Harness](https://github.com/deepseek-ai/
 
 ## Installation
 
-Install Modulo from npm using the plugin manager in DSH Desktop or Web, or use the DSH CLI. Modulo has been tested with DSH `0.3.0-rc.1`.
+Install Modulo from npm using the plugin manager in DSH Desktop or Web, or use the DSH CLI. The integration tests run against DSH `0.3.0-rc.1`.
 
 ### Plugin manager
 
@@ -67,21 +67,41 @@ An arrow **A → B** means A uses B. Click a node to see its dependencies under 
 | Fit the diagram | Click the zoom percentage to fit and center the diagram once. Resizing the window or switching folders keeps that zoom level. |
 | Explore a folder | Double-click the folder. Click a breadcrumb to go back up. |
 | Preview source | Double-click a file or click its path to open it in the right sidebar. |
+| Inspect a relationship | Expand it in the details to see the original file, declarations, field and any saved excerpt. A folder relationship can group several file relationships. |
 | Toggle external dependencies | Click the eye icon. Files outside the folder have dashed borders. |
 
 Use **Tab** to focus a node, **Space** to select it, and **Enter** to open a folder. Browsing a saved diagram makes no model requests. Files without connections are hidden.
 
+## Check source files
+
+Open **modulo** to see the saved diagram while Modulo checks its sources. Expand **Source files** for the full list. Changing folders or hiding external dependencies keeps the same scope. After editing a file, click the circular arrow **Recheck sources**. Checks work without Git, make no model requests and leave the diagram untouched.
+
+| Status | Meaning |
+| --- | --- |
+| Unchanged | The file matches the fingerprint recorded at its last review. |
+| Modified | The contents differ from the last review. Even a comment counts. Restore the original contents and recheck to clear the marker. |
+| Missing | The path disappeared or no longer points to a file. Its node and connections remain available to investigate a move or deletion. |
+| Unknown | The saved diagram lacks a fingerprint or the file could not be read. Expand the list for the reason. |
+| New or Not mapped | New files appeared since the last full scan and have yet to be reviewed. Other unmapped paths were already known or have no reliable scan baseline. |
+| Check evidence | Modulo could not verify a saved excerpt or declaration. A path beside an excerpt opens at a specific line only after that location passes verification. |
+
+Discovery uses common source extensions under `sourceRoot` and skips symbolic links, version control, dependency, build and Modulo storage directories. It uses built-in rules, independent of `.gitignore`, so it can miss extensionless scripts and uncommon languages. Incomplete scans list the affected directories. Modulo checks every mapped file, including those outside `sourceRoot`.
+
 ## Update and share
 
-Editing source files does not regenerate the diagram. Run the command again after a change. You can also tell the agent which part to review.
+When you want the agent to update the diagram, specify the area to review in chat.
 
 ```text
-/modulo-architecture Check how reporting/csv_exporter.py uses Order. Update its dependencies and keep the rest of the diagram intact.
+/modulo-architecture Incrementally update reporting/csv_exporter.py. Check how it uses Order and review any affected callers.
 ```
 
-All chats in the same working directory share `.agents/modulo/architecture.json`. Open tabs refresh after each save. **Each save replaces the entire diagram**, so simultaneous edits in separate chats can overwrite one another.
+Incremental updates preserve unrelated files and their fingerprints. Each reviewed file replaces all its outgoing edges. Removing a node also removes its incoming and outgoing edges. The complete merged graph must pass validation before the save takes effect. Use a full review to create a diagram, change its source root or migrate a legacy graph with grouped files.
 
-The file may contain project paths, member names, and source excerpts. Review it before sharing, or add `.agents/modulo/architecture.json` to your project's `.gitignore` to keep it local.
+Expand **Graph changes** to compare nodes and relationships before and after the most recent save. A renamed file with the same ID shows a path change. Reordering items or moving evidence to another line leaves relationships unchanged. The first save has no previous version to compare.
+
+All chats in the same working directory share `.agents/modulo/architecture.json`. Open tabs refresh after each save. Concurrent edits to the same file or full graph replacements can overwrite earlier changes.
+
+The file may include member names, source excerpts, scanned relative paths, SHA-256 fingerprints and the latest structural comparison. Modulo stores no historical copies of source files. Review the file before sharing, or add `.agents/modulo/architecture.json` to your project's `.gitignore` to keep it local.
 
 ## Development
 
