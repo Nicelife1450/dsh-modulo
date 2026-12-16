@@ -14,7 +14,8 @@ export function requestReview(remote: Pick<ArchitectureRemote, 'reviewArchitectu
     try {
       const response = await remote.reviewArchitecture({ sessionId: view.sessionId });
       if (disposed) return;
-      if (response.ok && response.value.sessionId === view.sessionId && response.value.revision === view.revision) {
+      if (response.ok && response.value.sessionId === view.sessionId && response.value.revision === view.revision &&
+        response.value.reviewKey === view.reviewKey) {
         const paths = new Set(view.graph.modules.flatMap(module => module.sourcePaths));
         const { files } = response.value;
         if (paths.size === files.length && files.every(file => paths.delete(file.path))) {

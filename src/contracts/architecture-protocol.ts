@@ -4,11 +4,13 @@ import { z } from 'zod';
 import { sessionArchitectureSchema } from './architecture-model.ts';
 import type { SessionArchitecture } from './architecture-model.ts';
 import { architectureReviewSchema } from './architecture-review.ts';
-import type { ArchitectureReview } from './architecture-review.ts';
 
 const packageName = '@hexperus/dsh-modulo';
 const service = 'modulo';
 export const architectureRequestSchema = z.strictObject({ sessionId: z.string().trim().min(1) });
+// Only a browser subscription pairs snapshots and checks. The Agent has no use for the key.
+const browserReviewSchema = architectureReviewSchema.extend({ reviewKey: z.string().min(1).optional() });
+export type ArchitectureReview = z.infer<typeof browserReviewSchema>;
 export type ArchitectureRequest = z.infer<typeof architectureRequestSchema>;
 export interface ArchitectureRemote {
   getArchitecture(request: ArchitectureRequest): Promise<RemoteResult<SessionArchitecture>>;
@@ -31,7 +33,7 @@ const descriptors = methods.map(method => ({
   invocation: { kind: 'direct' },
   ...(method === 'watchArchitecture' ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
   parameters: [{ name: 'request', wire: 'request', source: 'json', codec: codec('ArchitectureRequest', architectureRequestSchema) }],
-  result: method === 'reviewArchitecture' ? codec('ArchitectureReview', architectureReviewSchema)
+  result: method === 'reviewArchitecture' ? codec('ArchitectureReview', browserReviewSchema)
     : codec('SessionArchitecture', sessionArchitectureSchema),
 } as const satisfies InvocationDescriptor));
 
@@ -58,6 +60,6 @@ declare module '@deepseek-ai/dsh-typert-protocol/types' {
 
 // Public browser-safe graph types; Host implementations are never re-exported here.
 export type { ArchitectureGraph, AuthoredArchitectureGraph, SavedArchitecture, SessionArchitecture } from './architecture-model.ts';
-export type { ArchitectureReview, FileState } from './architecture-review.ts';
+export type { FileState } from './architecture-review.ts';
 export type { ArchitectureDiff } from './architecture-diff.ts';
 export { umlRelationshipKinds } from './architecture-model.ts';

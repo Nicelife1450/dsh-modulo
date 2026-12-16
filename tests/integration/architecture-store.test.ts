@@ -200,7 +200,9 @@ it('publishes private fingerprints atomically and rechecks without writing or re
     expect(changed.revision).toBe(1);
     expect(changed.files[0]).toEqual({ path, status: 'modified' });
     expect(JSON.stringify(changed)).not.toContain('sha256');
-    await expect(projects.reviewForAgent(run)).resolves.toEqual(changed);
+    const { reviewKey, ...publicReview } = changed;
+    expect(reviewKey).toEqual(expect.any(String));
+    await expect(projects.reviewForAgent(run)).resolves.toEqual(publicReview);
     await expect(projects.getForBrowser({ sessionId: agent.id }, invocation(browser, run.signal))).resolves.toEqual({
       sessionId: agent.id, revision: 1, graph: authoredGraph,
     });
@@ -317,6 +319,35 @@ it('reads legacy graphs from disk while authored saves use source validation', a
   });
 });
 
+it('pairs a browser check with its workspace and exact record even before the next polling interval', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: project });
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent), request = { sessionId: agent.id };
+    const check = async () => (await projects.reviewForBrowser(request, invocation(browser, run.signal))).reviewKey;
+    await projects.saveForAgent(authoredGraph, run);
+    const other = join(dirname(project), 'second');
+    const record = await readFile(join(project, graphPath), 'utf8');
+    await mkdir(dirname(join(other, graphPath)), { recursive: true });
+    await writeFile(join(other, graphPath), record);
+    const stream = projects.watchForBrowser(request, run.signal, invocation(browser, run.signal));
+    try {
+      const frame = (await stream.next()).value;
+      if (!frame?.graph) throw new Error('Expected saved graph');
+      expect(frame.reviewKey).toEqual(expect.any(String));
+      expect(await check()).toBe(frame.reviewKey);
+      agent.session.append('workspace-root/change', { cwd: other });
+      expect(await check()).not.toBe(frame.reviewKey);
+      agent.session.append('workspace-root/change', { cwd: project });
+      const replacement = { ...JSON.parse(record), graph: { ...authoredGraph, dependencies: authoredGraph.dependencies.toReversed() } };
+      await writeFile(join(project, graphPath), JSON.stringify(replacement));
+      expect(await check()).not.toBe(frame.reviewKey);
+      expect(await projects.getForAgent(run)).not.toHaveProperty('reviewKey');
+      expect(await projects.reviewForAgent(run)).not.toHaveProperty('reviewKey');
+    } finally { await stream.return(undefined); }
+  });
+});
+
 it('watches another session’s save, an external replacement, and deletion through an authorized browser', async () => {
   await withProject(async (ctx, projects, project, browser) => {
     const reader = await createAgent(ctx, project);
@@ -329,7 +360,7 @@ it('watches another session’s save, an external replacement, and deletion thro
       await expect(stream.next()).resolves.toEqual({ done: false, value: empty });
       const next = stream.next();
       const saved = await projects.saveForAgent(authoredGraph, execution(writer, control.signal));
-      await expect(next).resolves.toEqual({ done: false, value: { sessionId: reader.id, revision: 1, graph: authoredGraph } });
+      await expect(next).resolves.toEqual({ done: false, value: { sessionId: reader.id, revision: 1, graph: authoredGraph, reviewKey: expect.any(String) } });
 
       const replacement = { revision: saved.revision, graph: { ...authoredGraph, dependencies: [] } };
       const file = join(project, graphPath);
@@ -337,7 +368,7 @@ it('watches another session’s save, an external replacement, and deletion thro
       const replaced = stream.next();
       await writeFile(staged, JSON.stringify(replacement));
       await rename(staged, file);
-      await expect(replaced).resolves.toEqual({ done: false, value: { sessionId: reader.id, ...replacement } });
+      await expect(replaced).resolves.toEqual({ done: false, value: { sessionId: reader.id, ...replacement, reviewKey: expect.any(String) } });
 
       const removed = stream.next();
       await rm(file);
@@ -363,7 +394,7 @@ it('keeps raw persistence independent of graph decoding and preserves malformed 
       await expect(raw.read(project, run.signal)).resolves.toBe('malformed existing document');
       const stream = raw.watch(project, run.signal);
       try {
-        await expect(stream.next()).resolves.toEqual({ done: false, value: 'malformed existing document' });
+        await expect(stream.next()).resolves.toEqual({ done: false, value: { workspace: project, text: 'malformed existing document' } });
       } finally {
         await stream.return(undefined);
       }
@@ -390,7 +421,7 @@ it('publishes a valid lower revision after an external file rollback', async () 
       await expect(stream.next()).resolves.toMatchObject({ value: { revision: 2 } });
       const next = stream.next();
       await writeFile(join(project, graphPath), JSON.stringify({ revision: 1, graph: sessionGraph }));
-      await expect(next).resolves.toEqual({ done: false, value: { sessionId: agent.id, revision: 1, graph: sessionGraph } });
+      await expect(next).resolves.toEqual({ done: false, value: { sessionId: agent.id, revision: 1, graph: sessionGraph, reviewKey: expect.any(String) } });
     } finally {
       control.abort();
       await stream.return(undefined);

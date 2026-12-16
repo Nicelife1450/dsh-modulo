@@ -161,7 +161,7 @@ export const projectArchitectureSchema = z.strictObject({
   revision: z.int().positive(),
   graph: architectureGraphSchema,
 });
-export const savedArchitectureSchema = projectArchitectureSchema.extend({ sessionId: nonblank });
+export const savedArchitectureSchema = projectArchitectureSchema.extend({ sessionId: nonblank, reviewKey: nonblank.optional() });
 export const sessionArchitectureSchema = z.union([
   savedArchitectureSchema,
   z.strictObject({ sessionId: nonblank, revision: z.literal(0), graph: z.null() }),

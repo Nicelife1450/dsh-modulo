@@ -39,7 +39,7 @@ test('drops a late file check even when the next workspace has the same revision
   check.resolve({ ok: true, value: review });
   await check.promise;
   expect(receive).not.toHaveBeenCalled();
-  for (const stale of [{ sessionId: 'other' }, { revision: 1 }, { files: [] }]) {
+  for (const stale of [{ sessionId: 'other' }, { revision: 1 }, { files: [] }, { reviewKey: 'another-workspace' }]) {
     const remote = { reviewArchitecture: async () => ({ ok: true as const, value: { ...review, ...stale } }) };
     requestReview(remote, filled, receive);
     await Promise.resolve();
@@ -48,6 +48,19 @@ test('drops a late file check even when the next workspace has the same revision
   requestReview({ reviewArchitecture: async () => ({ ok: true, value: review }) }, filled, receive);
   await Promise.resolve();
   expect(receive).toHaveBeenLastCalledWith(review);
+});
+
+test('checks the graph identity before using evidence indices across same-path same-revision replacements', async () => {
+  if (!filled.graph) throw new Error('Expected a saved graph');
+  const view = { ...filled, reviewKey: 'first' };
+  const receive = vi.fn();
+  for (const reviewKey of ['other', 'first']) {
+    const value: ArchitectureReview = { sessionId: 'shop', revision: 2, reviewKey,
+      files: [{ path: 'src/orders.ts', status: 'modified' }], staleEvidence: [] };
+    requestReview({ reviewArchitecture: async () => ({ ok: true, value }) }, view, receive);
+    await Promise.resolve();
+    expect(receive).toHaveBeenLastCalledWith(reviewKey === 'first' ? value : 'failed');
+  }
 });
 
 test('keeps the last view while reconnecting and follows project file revisions, including resets', async () => {

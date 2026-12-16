@@ -67,7 +67,7 @@ export class ArchitectureStore {
     }
   }
 
-  async *watch(source: string | (() => string), requestSignal: AbortSignal): AsyncGenerator<string | undefined> {
+  async *watch(source: string | (() => string), requestSignal: AbortSignal) {
     const signal = this.signal(requestSignal);
     const currentWorkspace = typeof source === 'string' ? () => source : source;
     try {
@@ -84,7 +84,7 @@ export class ArchitectureStore {
           });
           if (workspace !== currentWorkspace()) continue;
           last = { workspace, root, version: text === undefined ? undefined : version };
-          yield text;
+          yield { workspace, text };
         }
         // Checking the file version also detects creation, atomic replacement and Git checkout.
         await delay(750, undefined, { signal, ref: false });

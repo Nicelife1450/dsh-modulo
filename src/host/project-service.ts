@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
@@ -52,6 +53,7 @@ function validateGraph<T>(parse: () => T): T {
 export class ProjectService {
   private readonly access: SessionAccess;
   private readonly store: ArchitectureStore;
+  private readonly reviewSecret = randomBytes(32);
 
   constructor(private readonly ctx: Context) {
     this.access = new SessionAccess(ctx);
@@ -95,16 +97,23 @@ export class ProjectService {
     return this.read(resolvePolicy().workspaceRoot, sessionId, execution.signal);
   }
 
-  private async review(workspace: string, sessionId: string, signal: AbortSignal): Promise<ArchitectureReview> {
+  // Workspaces, rollbacks and manual replacements can reuse the same revision and paths.
+  // Bind the browser check to the exact saved record without disclosing local directories.
+  private reviewKey(workspace: string, text: string) {
+    return createHmac('sha256', this.reviewSecret).update(workspace).update('\0').update(text).digest('base64url');
+  }
+
+  private async review(workspace: string, sessionId: string, signal: AbortSignal, browser = false): Promise<ArchitectureReview> {
     const text = await this.store.read(workspace, signal);
     if (text === undefined) return { sessionId, revision: 0, files: [], staleEvidence: [] };
     const { graph, revision, fingerprints, inventory, diff } = parseRecord(text);
     const result = await reviewArchitectureSources(this.ctx.fs, workspace, graph, fingerprints, signal);
-    if (!graph.sourceRoot) return { sessionId, revision, ...result };
+    const review = { sessionId, revision, ...result, ...(browser && { reviewKey: this.reviewKey(workspace, text) }) };
+    if (!graph.sourceRoot) return review;
     const current = await discoverSources(this.ctx.fs, workspace, graph.sourceRoot, signal);
     const mapped = new Set(result.files.map(file => file.path));
     const discovery = classifySources(current, inventory, mapped);
-    return { sessionId, revision, ...result, discovery, ...(diff && { diff }) };
+    return { ...review, discovery, ...(diff && { diff }) };
   }
 
   async reviewForAgent(execution: ToolRunContext) {
@@ -130,7 +139,7 @@ export class ProjectService {
     const signal = AbortSignal.any([invocation.signal, invocation.peer.signal]);
     const currentWorkspace = await this.access.followBrowserWorkspace(sessionId, invocation, signal);
     const workspace = currentWorkspace();
-    const result = await this.review(workspace, sessionId, signal);
+    const result = await this.review(workspace, sessionId, signal, true);
     signal.throwIfAborted();
     if (currentWorkspace() !== workspace) throw new ProjectAccessError();
     return result;
@@ -140,8 +149,9 @@ export class ProjectService {
     request: ArchitectureRequest, signal: AbortSignal, invocation: RemoteInvocation | undefined,
   ): AsyncGenerator<SessionArchitecture> {
     const currentWorkspace = await this.access.followBrowserWorkspace(request.sessionId, invocation, signal);
-    for await (const text of this.store.watch(currentWorkspace, signal)) {
-      yield sessionArchitecture(request.sessionId, text);
+    for await (const { workspace, text } of this.store.watch(currentWorkspace, signal)) {
+      const view = sessionArchitecture(request.sessionId, text);
+      yield view.graph && text !== undefined ? { ...view, reviewKey: this.reviewKey(workspace, text) } : view;
     }
   }
 }

@@ -95,13 +95,15 @@ it('shares a project between live and cold sessions through the authorized brows
         const coldSaved = { ...liveSaved, sessionId: cold.id };
         await expect(gateway.invoke(request)).resolves.toEqual(liveSaved);
         await expect(gateway.invoke(coldRequest)).resolves.toEqual(coldSaved);
-        await expect(stream.next()).resolves.toEqual({ done: false, value: coldSaved });
+        const frame = await stream.next();
+        expect(frame).toEqual({ done: false, value: { ...coldSaved, reviewKey: expect.any(String) } });
         await expect(gateway.invoke({ ...coldRequest, method: 'reviewArchitecture' })).resolves.toMatchObject({
-          sessionId: cold.id, revision: 1, files: graph.modules.map(module => ({ path: module.sourcePaths[0], status: 'missing' })),
+          sessionId: cold.id, revision: 1, reviewKey: (frame.value as { reviewKey: string }).reviewKey,
+          files: graph.modules.map(module => ({ path: module.sourcePaths[0], status: 'missing' })),
         });
         const reconnected = (await gateway.stream({ ...request, method: 'watchArchitecture' }))[Symbol.asyncIterator]();
         try {
-          await expect(reconnected.next()).resolves.toEqual({ done: false, value: liveSaved });
+          await expect(reconnected.next()).resolves.toEqual({ done: false, value: { ...liveSaved, reviewKey: expect.any(String) } });
         } finally {
           await reconnected.return?.();
         }
