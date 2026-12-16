@@ -1,15 +1,26 @@
-# Modulo
+<div align="center">
 
-English · [简体中文](https://github.com/Nicelife1450/dsh-modulo/blob/main/README.zh.md) · [Install](#installation)
+# <img src="./icon.svg" width="40" height="40" align="top" alt=""> Modulo
 
-Modulo is a community plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). Run `/modulo-architecture` in a project chat to turn your code into an interactive dependency diagram. Select a file to see what it depends on and where it’s used, then open the source beside the chat.
+**Explore your codebase through interactive architecture diagrams.**
 
-![Modulo highlights two arrows pointing to Order from Receipt and CsvExporter in the reporting folder.](./docs/modulo-architecture.jpg)
+Run `/modulo-architecture` in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) to turn your codebase into an interactive dependency map.
 
-**Renaming `Order.total`?** In the [Python example](https://github.com/Nicelife1450/dsh-modulo/tree/main/examples/python), selecting **Order** highlights two files to check.
+[Install the plugin](#installation) · [Python example](https://github.com/Nicelife1450/dsh-modulo/tree/main/examples/python) · [npm](https://www.npmjs.com/package/@hexperus/dsh-modulo) · [简体中文](./README.zh.md)
 
-- The solid arrow comes from [Receipt](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/receipt.py#L13), which stores the order and displays its total.
-- The dashed arrow comes from [CsvExporter](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/csv_exporter.py#L13), which only needs the order while writing a CSV row.
+</div>
+
+<p align="center">
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" srcset="./docs/modulo-demo.gif">
+  <img src="./docs/modulo-architecture.jpg" alt="Selecting Order highlights two files to check. Receipt prints the total and CsvExporter writes it to a CSV row.">
+</picture>
+</p>
+
+**Renaming `Order.total`?** Select **Order** to see which files use it. Double-click either file to check the source beside the chat.
+
+- The solid arrow comes from [Receipt](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/receipt.py#L13). It stores the order and prints `self.order.total` on the receipt.
+- The dashed arrow comes from [CsvExporter](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/csv_exporter.py#L13). It takes the order as an argument and writes `item.total` to a CSV row.
 
 ## Installation
 

@@ -1,15 +1,26 @@
-# Modulo
+<div align="center">
 
-[English](https://github.com/Nicelife1450/dsh-modulo/blob/main/README.md) · 简体中文 · [安装](#安装)
+# <img src="./icon.svg" width="40" height="40" align="top" alt=""> Modulo
 
-Modulo 是一款 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 社区插件。在项目对话中发送 `/modulo-architecture`，就能让 Agent 根据源码画出一张交互式架构图。选中一个文件，就能看到它依赖谁、谁又依赖它。双击文件即可在对话旁预览源码。
+**一张图看懂项目架构。**
 
-![在 reporting 目录中选中 Order，Modulo 高亮显示从 Receipt 和 CsvExporter 指向 Order 的两条连线。](./docs/modulo-architecture.jpg)
+在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的对话中发送 `/modulo-architecture`，让 Agent 根据源码画出交互式架构图。
 
-**给 `Order.total` 改名，要检查哪些文件？** 在 [Python 示例](https://github.com/Nicelife1450/dsh-modulo/tree/main/examples/python)中选中 **Order**，就能看到两条指向它的蓝色箭头。
+[安装插件](#安装) · [Python 示例](https://github.com/Nicelife1450/dsh-modulo/tree/main/examples/python) · [npm](https://www.npmjs.com/package/@hexperus/dsh-modulo) · [English](./README.md)
 
-- 蓝色实线来自 [Receipt](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/receipt.py#L13)。它把订单保存在字段里，生成收据时会读取订单总额。
-- 蓝色虚线来自 [CsvExporter](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/csv_exporter.py#L13)。它只在导出时接收订单参数，把总额写入 CSV 文件。
+</div>
+
+<p align="center">
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" srcset="./docs/modulo-demo.gif">
+  <img src="./docs/modulo-architecture.jpg" alt="选中 Order 后，两条蓝色箭头指向它。Receipt 读取订单总额生成收据，CsvExporter 将总额写入 CSV。">
+</picture>
+</p>
+
+**给 `Order.total` 改名，要检查哪些文件？** 选中 **Order**，沿蓝色箭头找到两个引用它的文件，双击即可查看源码。
+
+- 实线来自 [Receipt](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/receipt.py#L13)。它把订单保存在字段里，生成收据时读取 `self.order.total`。
+- 虚线来自 [CsvExporter](https://github.com/Nicelife1450/dsh-modulo/blob/main/examples/python/reporting/csv_exporter.py#L13)。它在导出时接收订单参数，把 `item.total` 写入 CSV。
 
 ## 安装
 
