@@ -2,112 +2,57 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-agent';
 import type {} from '@deepseek-ai/dsh-session';
 import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
-import {
-  architectureAttributesDescription, architectureIdDescription, architectureNameDescription,
-  architectureOperationsDescription, architectureRelationshipDescription, architectureSourcePathsDescription,
-  architectureSourceRootDescription, legacySourceDirectoryDescription,
-  legacySourcePathsDescription, umlClassifierKinds, umlDeclarationKinds, umlRelationshipKinds,
-} from '../contracts/architecture-model.ts';
+import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tools';
+import { z } from 'zod';
+import { architectureGraphSchema, authoredGraphFields } from '../contracts/architecture-model.ts';
 import type { ProjectService } from './project-service.ts';
 import { ProjectValidationError } from './project-errors.ts';
 
-const sourceRootProperty = { type: 'string', description: architectureSourceRootDescription } as const;
-const memberProperties = {
-  attributes: { type: 'array', items: { type: 'string' }, required: true, description: architectureAttributesDescription },
-  operations: { type: 'array', items: { type: 'string' }, required: true, description: architectureOperationsDescription },
-} as const;
-const modulesProperty = {
-  type: 'array', required: true,
-  description: 'Submit one node per source file, including files without dependencies. The panel derives packages from directories, so omit package nodes.',
-  items: {
-    type: 'object', additionalProperties: false,
-    properties: {
-      id: { type: 'string', required: true, description: architectureIdDescription },
-      name: { type: 'string', required: true, description: architectureNameDescription },
-      responsibility: { type: 'string', required: true, description: 'What the file is responsible for.' },
-      sourcePaths: { type: 'array', required: true, items: { type: 'string' }, description: architectureSourcePathsDescription },
-      members: {
-        type: 'object', additionalProperties: false,
-        description: 'For every architecture diagram, inspect each file for declarations actually used by another source file. Put file-level members here.',
-        properties: memberProperties,
-      },
-      declarations: {
-        type: 'array',
-        description: 'Each named class or interface in this file that has verified cross-file members or is an endpoint of a typed relationship. A file may have both file-level members and multiple declarations.',
-        items: {
-          type: 'object', additionalProperties: false,
-          properties: {
-            name: { type: 'string', required: true, description: 'Exact declared name, qualified if needed to distinguish types in this file.' },
-            kind: { type: 'string', enum: umlDeclarationKinds, required: true },
-            ...memberProperties,
-          },
-        },
-      },
-    },
-  },
-} as const;
+// DSH marks each required property individually. Zod retains ownership of value
+// constraints (nonblank strings, positive lines), path checks and graph invariants.
+function graphField(node: z.core.JSONSchema.JSONSchema | boolean): ValueSchemaSpec {
+  if (typeof node === 'boolean') throw new Error('Expected a typed architecture field.');
+  const description = node.description === undefined ? {} : { description: node.description };
+  if (node.type === 'object' && node.properties && node.additionalProperties === false) {
+    const properties: ParameterSchemaSpec = {};
+    for (const [name, child] of Object.entries(node.properties)) {
+      const field = graphField(child);
+      properties[name] = node.required?.includes(name) ? { ...field, required: true } : field;
+    }
+    return { type: 'object', additionalProperties: false, properties, ...description };
+  }
+  if (node.type === 'array' && node.items && !Array.isArray(node.items)) {
+    return { type: 'array', items: graphField(node.items), ...description };
+  }
+  if (node.type === 'integer') return { type: 'integer', ...description };
+  // The directory union accepts a relative path or the literal workspace root ".".
+  if (node.anyOf?.every(branch => branch.type === 'string') &&
+    node.anyOf.some(branch => !branch.enum && branch.const === undefined)) {
+    return { type: 'string', ...description };
+  }
+  if (node.type === 'string' && !node.enum && node.const === undefined) return { type: 'string', ...description };
+  if (node.type === 'string' && node.enum?.every(value => typeof value === 'string')) {
+    return { type: 'string', enum: node.enum, ...description };
+  }
+  throw new Error(`Unsupported architecture tool field: ${JSON.stringify(node)}`);
+}
 
-const dependenciesProperty = {
-  type: 'array', required: true,
-  description: 'Directed edges between submitted file nodes. Omit package edges. Submit separate edges when distinct declarations or relationships are supported by the source.',
-  items: {
-    type: 'object', additionalProperties: false,
-    properties: {
-      from: { type: 'string', required: true, description: 'ID of the node that depends on the other node.' },
-      to: {
-        type: 'string', required: true,
-        description: 'ID of the node being used. {"from":"orders","to":"payments"} means orders depends on payments. For UML inheritance or realization, use the file containing the base class or implemented interface.',
-      },
-      kind: { type: 'string', enum: umlRelationshipKinds, description: architectureRelationshipDescription },
-      fromDeclaration: { type: 'string', description: 'Exact name from the source file declarations. Required for inheritance, implementation, and association.' },
-      toDeclaration: { type: 'string', description: 'Exact name from the target file declarations. Required for inheritance, implementation, and association.' },
-      member: { type: 'string', description: 'For association, the exact source spelling of the field or property holding the reference.' },
-      evidence: {
-        type: 'object', additionalProperties: false,
-        description: 'Required for inheritance, implementation, and association. Quote the source declaration or field assignment in the from file. For an ordinary dependency this citation is optional.',
-        properties: {
-          line: { type: 'integer', required: true, description: 'First line of the excerpt in the source file, counted from 1.' },
-          text: { type: 'string', required: true, description: 'Exact source excerpt starting on that line. Include the named declaration or field and the reference to the target.' },
-          targetReference: { type: 'string', description: 'Use when the target appears under a different name, e.g. an import alias. Quote the reference as spelled in the excerpt and resolve it to the target declaration.' },
-        },
-      },
-    },
-  },
-} as const;
+// Preserve defineTool's argument and result inference across the JSON Schema boundary.
+type GraphField<T> =
+  [T] extends [string] ? { type: 'string' } & (string extends T ? {} : { enum: readonly T[] }) :
+  T extends number ? { type: 'integer' } :
+  T extends (infer Item)[] ? { type: 'array'; items: GraphField<Item> } :
+  { type: 'object'; additionalProperties: false; properties: {
+    [K in keyof T]-?: GraphField<Exclude<T[K], undefined>> & (undefined extends T[K] ? {} : { required: true })
+  } };
 
-const authoredGraphSchema = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    sourceRoot: { ...sourceRootProperty, required: true },
-    modules: modulesProperty,
-    dependencies: dependenciesProperty,
-  },
-} as const;
+function graphToolSchema<T extends z.ZodObject>(model: T) {
+  return graphField(z.toJSONSchema(model)) as GraphField<z.infer<T>>;
+}
 
-const storedGraphSchema = {
-  ...authoredGraphSchema,
-  properties: {
-    sourceRoot: sourceRootProperty,
-    modules: {
-      ...modulesProperty,
-      description: 'Nodes in the saved graph.',
-      items: {
-        ...modulesProperty.items,
-        properties: {
-          ...modulesProperty.items.properties,
-          sourcePaths: { ...modulesProperty.items.properties.sourcePaths, description: legacySourcePathsDescription },
-          sourceDirectory: { type: 'string', description: legacySourceDirectoryDescription },
-          uml: {
-            type: 'object', additionalProperties: false,
-            description: 'Single member group in a legacy graph.',
-            properties: { kind: { type: 'string', enum: umlClassifierKinds, required: true }, ...memberProperties },
-          },
-        },
-      },
-    },
-    dependencies: { ...dependenciesProperty, description: 'Directed edges between nodes in the saved graph.' },
-  },
-} as const;
+export const authoredGraphSchema = graphToolSchema(authoredGraphFields);
+export const { modules: modulesProperty, dependencies: dependenciesProperty } = authoredGraphSchema.properties;
+export const storedGraphSchema = graphToolSchema(architectureGraphSchema);
 
 function renderJson(_args: unknown, value: unknown) {
   return [{ type: 'text' as const, text: JSON.stringify(value) }];

@@ -29,35 +29,55 @@ const members = z.strictObject({
   attributes: z.array(nonblank).describe(architectureAttributesDescription),
   operations: z.array(nonblank).describe(architectureOperationsDescription),
 });
-const umlClassifier = members.extend({ kind: z.enum(umlClassifierKinds) });
-const declaration = members.extend({ name: nonblank, kind: z.enum(umlDeclarationKinds) });
+const declaration = z.strictObject({
+  name: nonblank.describe('Exact declared name, qualified if needed to distinguish types in this file.'),
+  kind: z.enum(umlDeclarationKinds),
+  ...members.shape,
+});
 
-const moduleSchema = z.strictObject({
+const fileModule = z.strictObject({
   id: nonblank.describe(architectureIdDescription),
   name: nonblank.describe(architectureNameDescription),
-  responsibility: nonblank.describe('What the module is responsible for.'),
-  sourcePaths: z.array(sourcePath).describe(legacySourcePathsDescription),
-  sourceDirectory: directoryPath.optional().describe(legacySourceDirectoryDescription),
-  members: members.optional().describe('Cross-file attributes and operations declared at file or module scope.'),
-  declarations: z.array(declaration).optional().describe('Named classes and interfaces declared in this file.'),
-  uml: umlClassifier.optional().describe('Single member group retained for legacy graphs.'),
+  responsibility: nonblank.describe('What the file is responsible for.'),
+  sourcePaths: z.array(sourcePath).describe(architectureSourcePathsDescription),
+  members: members.optional().describe('For every architecture diagram, inspect each file for declarations actually used by another source file. Put file-level members here.'),
+  declarations: z.array(declaration).optional().describe('Each named class or interface in this file that has verified cross-file members or is an endpoint of a typed relationship. A file may have both file-level members and multiple declarations.'),
+});
+const evidence = z.strictObject({
+  line: z.int().positive().describe('First line of the excerpt in the source file, counted from 1.'),
+  text: nonblank.describe('Exact source excerpt starting on that line. Include the named declaration or field and the reference to the target.'),
+  targetReference: nonblank.optional().describe('Use when the target appears under a different name, e.g. an import alias. Quote the reference as spelled in the excerpt and resolve it to the target declaration.'),
 });
 const dependencySchema = z.strictObject({
-  from: nonblank.describe('ID of the module that uses or depends on the other module.'),
-  to: nonblank.describe('Target ID. For inheritance this is the superclass; for realization it is the implemented interface.'),
+  from: nonblank.describe('ID of the node that depends on the other node.'),
+  to: nonblank.describe('ID of the node being used. {"from":"orders","to":"payments"} means orders depends on payments. For UML inheritance or realization, use the file containing the base class or implemented interface.'),
   kind: z.enum(umlRelationshipKinds).optional().describe(architectureRelationshipDescription),
-  fromDeclaration: nonblank.optional(),
-  toDeclaration: nonblank.optional(),
-  member: nonblank.optional(),
-  evidence: z.strictObject({ line: z.int().positive(), text: nonblank, targetReference: nonblank.optional() }).optional(),
+  fromDeclaration: nonblank.optional().describe('Exact name from the source file declarations. Required for inheritance, implementation, and association.'),
+  toDeclaration: nonblank.optional().describe('Exact name from the target file declarations. Required for inheritance, implementation, and association.'),
+  member: nonblank.optional().describe('For association, the exact source spelling of the field or property holding the reference.'),
+  evidence: evidence.optional().describe('Required for inheritance, implementation, and association. Quote the source declaration or field assignment in the from file. For an ordinary dependency this citation is optional.'),
 });
 
 const sourceRootSchema = directoryPath.describe(architectureSourceRootDescription);
+export const authoredModulesSchema = z.array(fileModule).describe('Submit one node per source file, including files without dependencies. The panel derives packages from directories, so omit package nodes.');
+export const authoredDependenciesSchema = z.array(dependencySchema).describe('Directed edges between submitted file nodes. Omit package edges. Submit separate edges when distinct declarations or relationships are supported by the source.');
 
-export const architectureGraphSchema = z.strictObject({
+// Structural fields shared by tool inputs. A complete graph also needs the cross-file checks below.
+export const authoredGraphFields = z.strictObject({
+  sourceRoot: sourceRootSchema,
+  modules: authoredModulesSchema,
+  dependencies: authoredDependenciesSchema,
+});
+
+const storedModule = fileModule.extend({
+  sourcePaths: fileModule.shape.sourcePaths.describe(legacySourcePathsDescription),
+  sourceDirectory: directoryPath.optional().describe(legacySourceDirectoryDescription),
+  uml: z.strictObject({ kind: z.enum(umlClassifierKinds), ...members.shape }).optional().describe('Single member group in a legacy graph.'),
+});
+export const architectureGraphSchema = authoredGraphFields.extend({
   sourceRoot: sourceRootSchema.optional(),
-  modules: z.array(moduleSchema).describe('All modules in the graph, including modules without dependencies.'),
-  dependencies: z.array(dependencySchema).describe('Directed edges. Every endpoint must be the ID of a module in this submission.'),
+  modules: z.array(storedModule).describe('Nodes in the saved graph.'),
+  dependencies: authoredDependenciesSchema.describe('Directed edges between nodes in the saved graph.'),
 }).superRefine(({ sourceRoot, modules, dependencies }, context) => {
   const ids = new Set<string>();
   const files = new Set<string>();
@@ -100,6 +120,7 @@ export const architectureGraphSchema = z.strictObject({
   });
 });
 
+// Recognize legacy keys here to preserve the field-specific migration errors on direct Host writes.
 export const authoredArchitectureGraphSchema = architectureGraphSchema.safeExtend({ sourceRoot: sourceRootSchema })
   .superRefine(({ modules, dependencies }, context) => {
     const declarations = new Map<string, Map<string, typeof umlDeclarationKinds[number]>>();
