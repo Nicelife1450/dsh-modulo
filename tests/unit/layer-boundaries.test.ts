@@ -61,7 +61,8 @@ describe('production dependency boundaries', () => {
         export type Shape = typeof model; export const schema = z.object({});`,
       'src/contracts/architecture-model.ts': 'export const model = {};',
       'src/host/project-service.ts': `import { read } from '../persistence/raw.ts'; export { model } from '../contracts/architecture-model.ts';
-        import './architecture-sources.ts'; import './project-errors.ts';`,
+        import './architecture-sources.ts'; import './project-errors.ts'; import './session-access.ts';`,
+      'src/host/session-access.ts': `import './project-errors.ts';`,
       'src/host/architecture-sources.ts': `import './project-errors.ts'; import '../contracts/architecture-model.ts';`,
       'src/host/project-errors.ts': 'export class ProjectError extends Error {}',
       'src/host/architecture-tools.ts': `import './project-service.ts'; import './project-errors.ts'; import '../contracts/architecture-protocol.ts';`,
@@ -211,12 +212,18 @@ describe('production dependency boundaries', () => {
     ['index.ts', '../persistence/architecture-store.ts'],
     ['index.ts', './architecture-sources.ts'],
     ['architecture-tools.ts', './architecture-sources.ts'],
+    ['architecture-tools.ts', './session-access.ts'],
     ['architecture-tools.ts', '../persistence/architecture-store.ts'],
     ['architecture-service.ts', './architecture-sources.ts'],
+    ['architecture-service.ts', './session-access.ts'],
     ['architecture-service.ts', '../persistence/architecture-store.ts'],
     ['project-service.ts', './index.ts'],
     ['project-service.ts', './architecture-tools.ts'],
     ['project-service.ts', './architecture-service.ts'],
+    ['session-access.ts', './project-service.ts'],
+    ['session-access.ts', './architecture-sources.ts'],
+    ['session-access.ts', '../contracts/architecture-model.ts'],
+    ['session-access.ts', '../persistence/architecture-store.ts'],
     ['architecture-sources.ts', './project-service.ts'],
     ['architecture-sources.ts', '../persistence/architecture-store.ts'],
     ['project-errors.ts', './project-service.ts'],
@@ -250,7 +257,7 @@ describe('production dependency boundaries', () => {
     expect(codes(checkLayers({ rootDir }))).toEqual(['UNREGISTERED_HOST']);
   });
 
-  test.each(['project-service.ts', 'architecture-sources.ts'])('keeps transport errors out of %s while allowing trusted types', source => {
+  test.each(['project-service.ts', 'architecture-sources.ts', 'session-access.ts'])('keeps transport errors out of %s while allowing trusted types', source => {
     const rootDir = fixture({
       [`src/host/${source}`]: `import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
         import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';

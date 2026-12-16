@@ -41,7 +41,8 @@ const hostRoles = new Map([
   ['src/host/index.ts', { role: 'entry', host: ['architecture-skill.ts', 'architecture-tools.ts', 'architecture-service.ts', 'project-service.ts'], layers: ['contracts'] }],
   ['src/host/architecture-tools.ts', { role: 'adapter', host: ['project-service.ts', 'project-errors.ts'], layers: ['contracts'] }],
   ['src/host/architecture-service.ts', { role: 'adapter', host: ['project-service.ts', 'project-errors.ts'], layers: ['contracts'] }],
-  ['src/host/project-service.ts', { role: 'business', host: ['architecture-sources.ts', 'project-errors.ts'], layers: ['contracts', 'persistence'] }],
+  ['src/host/project-service.ts', { role: 'business', host: ['architecture-sources.ts', 'project-errors.ts', 'session-access.ts'], layers: ['contracts', 'persistence'] }],
+  ['src/host/session-access.ts', { role: 'access', host: ['project-errors.ts'], layers: [] }],
   ['src/host/architecture-sources.ts', { role: 'sources', host: ['project-errors.ts'], layers: ['contracts'] }],
   ['src/host/project-errors.ts', { role: 'errors', host: [], layers: ['contracts'] }],
   ['src/host/architecture-skill.ts', { role: 'asset', host: [], layers: [] }],
@@ -60,7 +61,7 @@ function roleAllows(from, to) {
 function forbiddenHostRuntime(from, specifier) {
   const role = hostRoles.get(from)?.role;
   if (role === 'errors') return true;
-  if (role !== 'business' && role !== 'sources') return false;
+  if (role !== 'business' && role !== 'sources' && role !== 'access') return false;
   const packageName = specifier.split('/').slice(0, 2).join('/');
   return packageName === '@deepseek-ai/dsh-tools' || packageName === '@deepseek-ai/dsh-typert-protocol';
 }
