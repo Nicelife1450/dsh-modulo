@@ -36,9 +36,11 @@ async function setup(onTestFinished: (callback: () => Promise<void>) => void) {
 
 test('reads each file once per pass, preserves raw line endings in hashes and detects a reverted edit', async ({ onTestFinished }) => {
   const { save, check, fs, orderFile } = await setup(onTestFinished);
-  const reads = vi.spyOn(fs, 'readText');
+  const reads = vi.spyOn(fs, 'readBytes');
+  const decoded = vi.spyOn(fs, 'readText');
   const fingerprints = await save();
   expect(reads).toHaveBeenCalledTimes(3);
+  expect(decoded).not.toHaveBeenCalled();
   expect(fingerprints[0]).toEqual({ path: paths[0], sha256: createHash('sha256').update(source).digest('hex') });
   const clean = { files: paths.map(path => ({ path, status: 'unchanged' })), staleEvidence: [] };
   await expect(check(fingerprints)).resolves.toEqual(clean);
@@ -54,6 +56,32 @@ test('reads each file once per pass, preserves raw line endings in hashes and de
   await expect(check(fingerprints)).resolves.toEqual(clean);
 });
 
+test('detects UTF-8 BOM changes and hashes uncited legacy encodings without decoding them', async ({ onTestFinished }) => {
+  const { save, check, workspace, orderFile } = await setup(onTestFinished);
+  const legacy = Buffer.from('export const payment = 42;', 'utf16le');
+  await writeFile(join(workspace, paths[1]!), legacy);
+  const before = await save();
+  expect(before[1]?.sha256).toBe(createHash('sha256').update(legacy).digest('hex'));
+  await writeFile(orderFile, `\uFEFF${source}`);
+  const review = await check(before);
+  expect(review.files.map(file => file.status)).toEqual(['modified', 'unchanged', 'unchanged']);
+  expect(review.staleEvidence).toEqual([]);
+  await writeFile(orderFile, legacy);
+  await expect(save()).rejects.toBeInstanceOf(ProjectValidationError);
+  expect((await check(before)).staleEvidence).toEqual([0, 1]);
+});
+
+test('hashes long files in a single pass with bounded windows and decodes split characters in citations', async ({ onTestFinished }) => {
+  const { fs, workspace, orderFile, signal } = await setup(onTestFinished);
+  const text = `${' '.repeat(1024 * 1024 - 1)}中文`;
+  await writeFile(orderFile, text);
+  const parts = vi.spyOn(fs, 'readByteRange');
+  const input = { ...graph, dependencies: [{ from: 'orders', to: 'payments', evidence: { line: 1, text: '中文' } }] };
+  const baseline = await verifyArchitectureSources(fs, workspace, input, signal);
+  expect(baseline[0]?.sha256).toBe(createHash('sha256').update(text).digest('hex'));
+  expect(parts.mock.calls.map(([, range]) => range.offset)).toEqual([0, 1024 * 1024]);
+});
+
 test('reports missing and unreadable paths separately, including legacy duplicates and files outside the package', async ({ onTestFinished }) => {
   const { save, check, fs, workspace, orderFile, signal } = await setup(onTestFinished);
   const baseline = await save();
@@ -64,7 +92,7 @@ test('reports missing and unreadable paths separately, including legacy duplicat
   const link = join(workspace, paths[2]!);
   await rename(link, `${link}.old`);
   await symlink(outside, link);
-  const reads = vi.spyOn(fs, 'readText');
+  const reads = vi.spyOn(fs, 'readBytes');
   const missing = { path: paths[0], status: 'missing' };
   const unknown = { path: paths[2], status: 'unknown', reason: 'unreadable' };
   await expect(check(baseline)).resolves.toEqual({
@@ -87,13 +115,13 @@ test('bounds concurrent reads, isolates a failed reader and honours cancellation
     return { ...graph.modules[0]!, id: `module-${i}`, sourcePaths: [path] };
   }));
   const input = { sourceRoot: 'src', modules, dependencies: [] };
-  const read = fs.readText.bind(fs);
+  const read = fs.readBytes.bind(fs);
   let active = 0, peak = 0;
-  vi.spyOn(fs, 'readText').mockImplementation(async (target, abort) => {
+  vi.spyOn(fs, 'readBytes').mockImplementation(async (target, abort, limit) => {
     peak = Math.max(peak, ++active);
     try {
       if (target.displayPath.endsWith('/0.ts')) throw new Error('read failed');
-      return await read(target, abort);
+      return await read(target, abort, limit);
     } finally { active--; }
   });
   const { files } = await reviewArchitectureSources(fs, workspace, input, undefined, signal);

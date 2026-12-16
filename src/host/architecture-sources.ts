@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
-import type { FsTarget } from '@deepseek-ai/dsh-fs';
+import type { FsPathInfo, FsTarget } from '@deepseek-ai/dsh-fs';
 import { ProjectValidationError } from './project-errors.ts';
 import { isUnderSourceRoot } from '../contracts/architecture-model.ts';
 import type { ArchitectureGraph, AuthoredArchitectureGraph } from '../contracts/architecture-model.ts';
@@ -66,6 +66,35 @@ function verifyExcerpt(edge: Edge, source: string, lines: string[]): string | un
   }
 }
 
+type SourceEntry = { target: FsTarget; entry: FsPathInfo };
+
+// Hash the actual bytes, including any BOM. Only cited files need decoded text.
+async function readSource(fs: Context['fs'], { target, entry }: SourceEntry, decode: boolean, signal: AbortSignal) {
+  const hash = createHash('sha256');
+  const chunkSize = 1024 * 1024;
+  const decoder = decode ? new TextDecoder('utf-8', { fatal: true }) : undefined;
+  let text = '';
+  if (entry.size !== undefined && entry.size <= chunkSize) {
+    const bytes = await fs.readBytes(target, signal, chunkSize);
+    hash.update(bytes);
+    if (decoder) text = decoder.decode(bytes);
+  } else {
+    let offset = 0;
+    for (;;) {
+      signal.throwIfAborted();
+      const bytes = await fs.readByteRange(target, { offset, length: chunkSize }, signal);
+      hash.update(bytes);
+      if (decoder) text += decoder.decode(bytes, { stream: true });
+      offset += bytes.length;
+      if (bytes.length < chunkSize || offset === entry.size) break;
+    }
+    if (decoder) text += decoder.decode();
+    if ((await fs.stat(target, signal))?.version !== entry.version) throw new Error('Source changed during review.');
+  }
+  if (decoder && text.includes('\0')) throw new Error('Source evidence requires a text file.');
+  return { sha256: hash.digest('hex'), text };
+}
+
 async function inspectSources(
   fs: Context['fs'], workspace: string, graph: ArchitectureGraph, signal: AbortSignal,
 ) {
@@ -91,7 +120,7 @@ async function inspectSources(
     return true;
   }
 
-  async function check(path: string, expected: 'file' | 'directory', field: string): Promise<FsTarget | 'missing' | 'unknown'> {
+  async function check(path: string, expected: 'file' | 'directory', field: string): Promise<SourceEntry | 'missing' | 'unknown'> {
     if (!path.isWellFormed()) {
       errors.push(`${field}: source paths must be valid Unicode.`);
       return 'unknown';
@@ -104,7 +133,7 @@ async function inspectSources(
       if (inside) {
         const entry = await fs.lstat(relativePath, { cwd: workspace }, signal);
         if (entry?.type === expected) {
-          if (await matchesSpelling(path)) return target;
+          if (await matchesSpelling(path)) return { target, entry };
           errors.push(`${field}: ${JSON.stringify(path)} must match the exact spelling and case of each workspace entry.`);
           return 'missing';
         }
@@ -133,16 +162,16 @@ async function inspectSources(
       for (const { index } of citations) stale.add(index);
       return file;
     }
-    if (files.has(file.targetKey)) errors.push(`${field}: Duplicate source file ${JSON.stringify(path)}.`);
-    files.add(file.targetKey);
-    if (typeof sourceRoot === 'object' && graph.sourceRoot && isUnderSourceRoot(graph.sourceRoot, path) && !fs.contains(sourceRoot, file)) {
+    if (files.has(file.target.targetKey)) errors.push(`${field}: Duplicate source file ${JSON.stringify(path)}.`);
+    files.add(file.target.targetKey);
+    if (typeof sourceRoot === 'object' && graph.sourceRoot && isUnderSourceRoot(graph.sourceRoot, path) && !fs.contains(sourceRoot.target, file.target)) {
       errors.push(`${field}: ${JSON.stringify(path)} must resolve inside sourceRoot.`);
       for (const { index } of citations) stale.add(index);
       return 'unknown';
     }
-    let text: string;
+    let content;
     try {
-      text = await fs.readText(file, signal);
+      content = await readSource(fs, file, citations.length > 0, signal);
     } catch {
       signal.throwIfAborted();
       errors.push(`${field}: could not read ${JSON.stringify(path)}.`);
@@ -150,6 +179,7 @@ async function inspectSources(
       return 'unknown';
     }
     if (citations.length) {
+      const { text } = content;
       const lines = text.replaceAll('\r\n', '\n').split('\n');
       for (const { index, verify } of citations) {
         const error = verify(text, lines);
@@ -159,7 +189,7 @@ async function inspectSources(
         }
       }
     }
-    return createHash('sha256').update(text).digest('hex');
+    return content.sha256;
   }
 
   const pending = paths.entries();

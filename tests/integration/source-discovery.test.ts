@@ -32,12 +32,16 @@ test('finds workspace-relative source paths without opening files or entering ex
   const { scan, fs } = await setup([...sources, ...excluded.map(dir => `${dir}/ignored.ts`),
     'readme.md', 'src/bundle.min.js', 'package.json', 'src/a.ts.map', 'script', 'photo.jpg']);
   const read = vi.spyOn(fs, 'readText');
+  const bytes = vi.spyOn(fs, 'readBytes');
+  const range = vi.spyOn(fs, 'readByteRange');
   const list = vi.spyOn(fs, 'listDir');
   await expect(scan()).resolves.toEqual({ paths: sources.toSorted(), skipped: [] });
   expect(list.mock.calls.map(([target]) => basename(target.displayPath)).sort()).toEqual(['client', 'lib', 'project', 'src', 'tools', '~']);
   await expect(scan('src/client')).resolves.toEqual({ paths: sources.slice(0, 2).sort(), skipped: [] });
   await expect(scan('~')).resolves.toEqual({ paths: ['~/lib.rs'], skipped: [] });
   expect(read).not.toHaveBeenCalled();
+  expect(bytes).not.toHaveBeenCalled();
+  expect(range).not.toHaveBeenCalled();
 });
 
 test('ignores links, including cycles and aliases that sort before their in-scope target', async () => {
