@@ -1,8 +1,9 @@
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
-import { SessionGraph } from '../../src/client/session-graph.tsx';
-import { wheelZoom, zoomAt } from '../../src/client/graph-viewport.ts';
+import { SessionGraph } from '../../src/client/session-graph/session-graph.tsx';
+import { GraphDetails } from '../../src/client/session-graph/graph-details.tsx';
+import { wheelZoom, zoomAt } from '../../src/client/session-graph/graph-viewport.ts';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
 vi.mock('../../src/client/use-architecture-layout.ts', () => ({
@@ -15,6 +16,7 @@ vi.mock('../../src/client/use-architecture-layout.ts', () => ({
 
 const hooks = vi.hoisted(() => ({
   selected: undefined as string | undefined,
+  failedSource: undefined as { moduleId: string; path: string } | undefined,
   directory: undefined as string | undefined,
   hideExternal: false,
   externalOpacity: undefined as number | undefined,
@@ -35,9 +37,10 @@ vi.mock('react', async importOriginal => {
       hooks.viewportSize = update(hooks.viewportSize);
     }],
     useReducer: () => [
-      { selectedId: hooks.selected, zoom: hooks.zoom, hideExternal: hooks.hideExternal },
-      (patch: { selectedId?: string; zoom?: typeof hooks.zoom; hideExternal?: boolean }) => {
+      { selectedId: hooks.selected, zoom: hooks.zoom, hideExternal: hooks.hideExternal, failedSource: hooks.failedSource },
+      (patch: { selectedId?: string; zoom?: typeof hooks.zoom; hideExternal?: boolean; failedSource?: typeof hooks.failedSource }) => {
         if ('selectedId' in patch) hooks.selected = patch.selectedId;
+        if ('failedSource' in patch) hooks.failedSource = patch.failedSource;
         if ('zoom' in patch) hooks.zoom = patch.zoom;
         if (patch.hideExternal !== undefined) hooks.hideExternal = patch.hideExternal;
       },
@@ -89,11 +92,16 @@ type Element = ReactElement<{
   'aria-pressed'?: boolean;
 }>;
 
+function children(element: ReactElement): ReactNode {
+  if (element.type === GraphDetails) return GraphDetails(element.props as React.ComponentProps<typeof GraphDetails>);
+  return (element as Element).props.children;
+}
+
 function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (node === null || typeof node !== 'object' || !('props' in node)) return [];
   const element = node as Element;
-  return [element, ...elements(element.props.children)];
+  return [element, ...elements(children(element))];
 }
 
 function region(node: ReactNode, label: string): Element {
@@ -105,12 +113,13 @@ function region(node: ReactNode, label: string): Element {
 function strings(node: ReactNode): string[] {
   if (Array.isArray(node)) return node.flatMap(strings);
   if (typeof node === 'string') return [node];
-  if (node !== null && typeof node === 'object' && 'props' in node) return strings((node as Element).props.children);
+  if (node !== null && typeof node === 'object' && 'props' in node) return strings(children(node));
   return [];
 }
 
 beforeEach(() => {
   hooks.selected = undefined;
+  hooks.failedSource = undefined;
   hooks.directory = undefined;
   hooks.hideExternal = false;
   hooks.externalOpacity = undefined;
@@ -320,6 +329,21 @@ test('opens detail links and double-clicked nodes through the session sidebar', 
   ]);
 });
 
+test('shows a source navigation failure only on the affected node and clears it after a retry', () => {
+  hooks.selected = 'orders';
+  const open = vi.fn().mockImplementationOnce(() => { throw new Error('Sidebar unavailable'); });
+  const details = () => region(renderGraph(graph, open), labels.details);
+  const visit = () => elements(details()).find(item => item.type === 'a')!.props.onClick?.({ preventDefault: vi.fn() });
+  visit();
+  expect(strings(details())).toContain(labels.openSourceFailed);
+  hooks.selected = 'payments';
+  expect(strings(details())).not.toContain(labels.openSourceFailed);
+  hooks.selected = 'orders';
+  visit();
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(strings(details())).not.toContain(labels.openSourceFailed);
+});
+
 test('opens nested packages, distinguishes external files, and returns through breadcrumbs', () => {
   const input: ArchitectureGraph = {
     sourceRoot: 'src',
@@ -350,6 +374,8 @@ test('opens nested packages, distinguishes external files, and returns through b
   expect(strings(toolbar)).not.toContain('Open package');
   const packageCard = region(tree, 'Orders');
   expect(packageCard.props['aria-pressed']).toBe(true);
+  expect(strings(region(tree, labels.details))).toContain('src/client/orders');
+  expect(strings(region(tree, labels.details))).not.toContain(labels.sourcePaths);
   const preventDefault = vi.fn();
   packageCard.props.onKeyDown?.({ key: ' ', preventDefault });
   expect(preventDefault).not.toHaveBeenCalled();
@@ -363,7 +389,7 @@ test('opens nested packages, distinguishes external files, and returns through b
   tree = render();
   const details = strings(region(tree, labels.details));
   expect(details.slice(details.indexOf(labels.outgoing), details.indexOf(labels.incoming)))
-    .toEqual([labels.outgoing, 'Payments · Dependency']);
+    .toEqual([labels.outgoing, 'Payments · src/host/payments.ts · Dependency']);
   expect(openResourceIn).not.toHaveBeenCalled();
   nodes(tree)[1]?.props.onDoubleClick?.();
   expect(openResourceIn).toHaveBeenCalledExactlyOnceWith('shop', 'dsh-resource://file/session/shop/src/host/payments.ts',
@@ -376,6 +402,33 @@ test('opens nested packages, distinguishes external files, and returns through b
   tree = render();
   expect(nodes(tree).map(node => node.props['aria-label'])).toEqual(['Client', 'Host']);
   expectNoSelection(tree);
+});
+
+test('uses the same qualified names on cards and in both directions of same-name relationships', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src',
+    modules: [
+      { ...graph.modules[0]!, sourcePaths: ['src/shop/orders.ts'] },
+      ...['shop', 'store', 'api'].map(id => ({ id, name: 'Index', responsibility: id, sourcePaths: [`src/${id}/index.ts`] })),
+    ],
+    dependencies: [
+      { from: 'orders', to: 'shop' }, { from: 'orders', to: 'store' }, { from: 'api', to: 'orders' },
+    ],
+  };
+  hooks.directory = 'src/shop';
+  hooks.selected = 'orders';
+  const tree = renderGraph(input);
+  const local = 'Index · src/shop/index.ts';
+  const store = 'Index · src/store/index.ts';
+  const api = 'Index · src/api/index.ts';
+  expect(cardNames(tree)).toEqual(['Orders', local, `${store} · ${labels.externalFile}`, `${api} · ${labels.externalFile}`]);
+  const details = strings(region(tree, labels.details));
+  expect(details.slice(details.indexOf(labels.outgoing))).toEqual([
+    labels.outgoing, `${local} · Dependency`, `${store} · Dependency`, labels.incoming, `${api} · Dependency`,
+  ]);
+  region(tree, labels.hideExternal).props.onClick?.();
+  const filtered = strings(region(renderGraph(input), labels.details));
+  expect(filtered.slice(filtered.indexOf(labels.outgoing))).toEqual([labels.outgoing, 'Index · Dependency', labels.incoming, labels.none]);
 });
 
 const externalGraph: ArchitectureGraph = {
@@ -453,7 +506,7 @@ test('pairs each external card with all of its incoming and outgoing boundary ed
   expect(region(tree, 'Orders').props['data-external-index']).toBeUndefined();
   expect(strings(region(tree, labels.details))).toContain('Shared dependency');
   hooks.selected = 'orders';
-  expect(strings(region(renderGraph(externalGraph), labels.details))).toContain('Caller · Association');
+  expect(strings(region(renderGraph(externalGraph), labels.details))).toContain('Caller · src/caller.ts · Association');
 });
 
 test('keeps the external toggle icon-only with an accessible action in both states', () => {
@@ -481,11 +534,13 @@ test('hides both directions of external dependencies in the diagram, legend and 
   expect(diagramEdge(tree, 'realization').props['data-active']).toBe(true);
   expect(strings(region(tree, labels.details))).toEqual(expect.arrayContaining(['Payments · Realization', labels.incoming, labels.none]));
   expect(strings(tree)).not.toContain(labels.associationDirection);
-  expect(strings(tree)).not.toContain('Caller · Association');
-  expect(strings(tree)).not.toContain('Dependency · Dependency');
+  expect(strings(tree)).not.toContain('Caller · src/caller.ts · Association');
+  expect(strings(tree)).not.toContain('Dependency · src/dependency.ts · Dependency');
   region(tree, labels.showExternal).props.onClick?.();
   const restored = renderGraph(externalGraph);
-  expect(strings(region(restored, labels.details))).toEqual(expect.arrayContaining(['Caller · Association', 'Dependency · Dependency']));
+  expect(strings(region(restored, labels.details))).toEqual(expect.arrayContaining([
+    'Caller · src/caller.ts · Association', 'Dependency · src/dependency.ts · Dependency',
+  ]));
   expect(diagramCard(restored, 'Caller')).toBeDefined();
   expect(diagramCard(restored, 'Dependency')).toBeDefined();
   expect(externalGraph).toEqual(original);

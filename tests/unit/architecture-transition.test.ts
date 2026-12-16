@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { layoutArchitecture, routePath } from '../../src/client/architecture-layout.ts';
-import { projectArchitecture } from '../../src/client/architecture-scope.ts';
+import { projectArchitecture } from '../../src/client/session-graph/architecture-scope.ts';
 import { externalTransition, viewportAnchor } from '../../src/client/architecture-transition.ts';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 

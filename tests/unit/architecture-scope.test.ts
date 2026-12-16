@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { projectArchitecture } from '../../src/client/architecture-scope.ts';
+import { projectArchitecture } from '../../src/client/session-graph/architecture-scope.ts';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 
 const graph: ArchitectureGraph = {

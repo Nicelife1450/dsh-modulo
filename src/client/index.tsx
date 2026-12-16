@@ -11,7 +11,7 @@ import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
 import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
 import { subscribeArchitecture } from './architecture-subscription.ts';
 import type { ArchitectureSubscription } from './architecture-subscription.ts';
-import { SessionGraph } from './session-graph.tsx';
+import { SessionGraph } from './session-graph/session-graph.tsx';
 import { createSourceNavigation } from './source-navigation.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 

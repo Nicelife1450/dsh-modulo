@@ -1,4 +1,4 @@
-import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
+import type { ArchitectureGraph } from '../../contracts/architecture-protocol.ts';
 
 type Module = ArchitectureGraph['modules'][number];
 type Dependency = ArchitectureGraph['dependencies'][number];
