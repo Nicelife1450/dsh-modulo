@@ -305,7 +305,7 @@ describe('production dependency boundaries', () => {
     const rootDir = fixture({
       'src/host/project-service.ts': `export class ProjectService {
         constructor(private readonly context: unknown) {}
-        getForAgent() {} saveForAgent() {} getForBrowser() {} watchForBrowser() {} close() {}
+        getForAgent() {} saveForAgent() {} reviewForAgent() {} getForBrowser() {} watchForBrowser() {} reviewForBrowser() {} close() {}
         private read() {} private save() {} protected watch() {} #state = 0;
       }
       class UnrelatedClass { read() {} }`,

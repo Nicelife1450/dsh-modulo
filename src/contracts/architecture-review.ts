@@ -12,6 +12,11 @@ export const architectureReviewSchema = z.strictObject({
   revision: z.int().nonnegative(),
   files: z.array(fileState),
   staleEvidence: z.array(z.int().nonnegative()),
+  discovery: z.strictObject({
+    added: z.array(z.string()),
+    unmapped: z.array(z.string()),
+    skipped: z.array(z.string()),
+  }).optional(),
 });
 
 export type FileState = z.infer<typeof fileState>;

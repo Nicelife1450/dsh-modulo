@@ -41,8 +41,9 @@ const hostRoles = new Map([
   ['src/host/index.ts', { role: 'entry', host: ['architecture-skill.ts', 'architecture-tools.ts', 'architecture-service.ts', 'project-service.ts'], layers: ['contracts'] }],
   ['src/host/architecture-tools.ts', { role: 'adapter', host: ['project-service.ts', 'project-errors.ts'], layers: ['contracts'] }],
   ['src/host/architecture-service.ts', { role: 'adapter', host: ['project-service.ts', 'project-errors.ts'], layers: ['contracts'] }],
-  ['src/host/project-service.ts', { role: 'business', host: ['architecture-sources.ts', 'project-errors.ts', 'session-access.ts'], layers: ['contracts', 'persistence'] }],
+  ['src/host/project-service.ts', { role: 'business', host: ['architecture-sources.ts', 'project-errors.ts', 'session-access.ts', 'source-discovery.ts'], layers: ['contracts', 'persistence'] }],
   ['src/host/session-access.ts', { role: 'access', host: ['project-errors.ts'], layers: [] }],
+  ['src/host/source-discovery.ts', { role: 'sources', host: [], layers: [] }],
   ['src/host/architecture-sources.ts', { role: 'sources', host: ['project-errors.ts'], layers: ['contracts'] }],
   ['src/host/project-errors.ts', { role: 'errors', host: [], layers: ['contracts'] }],
   ['src/host/architecture-skill.ts', { role: 'asset', host: [], layers: [] }],
@@ -157,7 +158,8 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
     const namedTypeOnly = bindings => bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every(item => item.isTypeOnly);
     const visit = node => {
       if (from === 'src/host/project-service.ts' && ts.isClassDeclaration(node) && node.name?.text === 'ProjectService') {
-        const publicMethods = new Set(['getForAgent', 'saveForAgent', 'getForBrowser', 'watchForBrowser', 'close']);
+        const publicMethods = new Set(['getForAgent', 'saveForAgent', 'reviewForAgent',
+          'getForBrowser', 'watchForBrowser', 'reviewForBrowser', 'close']);
         for (const member of node.members) {
           if (ts.isConstructorDeclaration(member)) {
             for (const parameter of member.parameters) {

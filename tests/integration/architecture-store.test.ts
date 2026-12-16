@@ -182,6 +182,28 @@ it('publishes private fingerprints atomically and rechecks without writing or re
   });
 });
 
+it('distinguishes new and previously unmapped sources without moving the scan baseline on read', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    const record = join(project, graphPath);
+    const check = async () => (await projects.reviewForAgent(run)).discovery;
+    await writeFile(join(project, 'src/known.ts'), '');
+    await projects.saveForAgent(authoredGraph, run);
+    const before = await readFile(record, 'utf8');
+    await writeFile(join(project, 'src/new.ts'), '');
+    await writeFile(join(project, 'other.ts'), '');
+    const expected = { added: ['src/new.ts'], unmapped: ['src/known.ts'], skipped: [] };
+    expect(await check()).toEqual(expected);
+    expect(await check()).toEqual(expected);
+    expect(await readFile(record, 'utf8')).toEqual(before);
+    for (const inventory of [undefined, { paths: [], skipped: ['src'] }]) {
+      await writeFile(record, JSON.stringify({ revision: 1, graph: authoredGraph, inventory }));
+      expect(await check()).toEqual({ added: [], unmapped: ['src/known.ts', 'src/new.ts'], skipped: [] });
+    }
+  });
+});
+
 it('rejects an unregistered Agent before reads and writes', async () => {
   await withProject(async (ctx, projects, project) => {
     const trusted = await createAgent(ctx, project);
