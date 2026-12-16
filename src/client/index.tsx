@@ -11,7 +11,7 @@ import type { ArchitectureRemote, ArchitectureReview, SessionArchitecture } from
 import { requestReview, subscribeArchitecture } from './architecture-subscription.ts';
 import type { ArchitectureSubscription } from './architecture-subscription.ts';
 import { SessionGraph } from './session-graph/session-graph.tsx';
-import { en, zh, type SessionGraphLabels } from './session-graph/labels.ts';
+import { en, type SessionGraphLabels } from './session-graph/labels.ts';
 import { createSourceNavigation } from './source-navigation.ts';
 import type { SourceNavigation } from './source-navigation.ts';
 
@@ -47,7 +47,8 @@ interface TabProps {
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register('modulo', { en, zh }), 'modulo: locale');
+  // Keep the diagram and its controls in English across DSH language settings.
+  ctx.effect(() => ctx.locale.register('modulo', 'en', en), 'modulo: locale');
   const remote = ctx.remote.modulo;
   // DSH unmounts inactive tabs. Keep the last package for each session in the Client registration.
   const directories = new Map<ConvViewProps['sessionId'], string>();
@@ -119,14 +120,14 @@ const panelStyle = `
   .modulo-session-panel p { margin: 0; overflow-wrap: anywhere; }
   .modulo-session-panel > p {
     padding: 20px;
-    border: 1px dashed var(--dsw-alias-border-l2);
+    border: 1px dashed var(--dsw-alias-border-l3);
     border-radius: 12px;
     color: var(--dsw-alias-label-secondary);
     font-size: 14px;
     text-align: center;
   }
-  .modulo-session-panel > div > button { padding: .375rem .625rem; border: 1px solid var(--dsw-alias-border-l2); border-radius: .5rem;
-    background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit; }
+  .modulo-session-panel > div > button { padding: .375rem .625rem; border: 1px solid var(--dsw-alias-border-l3); border-radius: .5rem;
+    background: var(--dsw-alias-button-elevated-fill); color: inherit; font: inherit; }
   .modulo-session-panel > div > button { cursor: pointer; }
-  .modulo-session-panel > div > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+  .modulo-session-panel > div > button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 `;

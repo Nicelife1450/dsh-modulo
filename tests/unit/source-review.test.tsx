@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { ArchitectureReview } from '../../src/contracts/architecture-protocol.ts';
 import { SourceReview, type ReviewState } from '../../src/client/session-graph/source-review.tsx';
-import { en, zh } from '../../src/client/session-graph/labels.ts';
+import { en } from '../../src/client/session-graph/labels.ts';
 
 // Exercise the registered controls and state transitions without a DOM. Each
 // group in this suite initially displays at most one page of rows.
@@ -43,9 +43,9 @@ const review: ArchitectureReview = {
   staleEvidence: [0],
 };
 
-function render(state: ReviewState, labels = en) {
+function render(state: ReviewState) {
   hooks.cursor = 0;
-  const tree = walk(SourceReview({ state, labels, graph, navigation, onRecheck }));
+  const tree = walk(SourceReview({ state, labels: en, graph, navigation, onRecheck }));
   const buttons = tree.filter((item): item is Element => typeof item !== 'string' && item.type === 'button');
   const find = (name: string) => buttons.find(({ props }) => props['aria-label'] === name || walk(props.children).includes(name));
   const click = (name: string) => {
@@ -90,29 +90,29 @@ test('keeps checking nonblocking, exposes a retry and only lists paths after exp
   expect(render(review).text).not.toContain('src/gone.ts');
 });
 
-test('distinguishes the first revision from no structural changes and localizes both change lists', () => {
-  render(review, zh).click(zh.changes);
+test('distinguishes the first revision from no structural changes and labels both change lists in English', () => {
+  render(review).click(en.changes);
   const empty = { fromRevision: 2, nodes: [], edges: [] };
-  const unchanged = render({ ...review, diff: empty }, zh);
-  expect(unchanged.text).toContain(zh.noChanges);
-  expect(unchanged.text).not.toContain(zh.noComparison);
+  const unchanged = render({ ...review, diff: empty });
+  expect(unchanged.text).toContain(en.noChanges);
+  expect(unchanged.text).not.toContain(en.noComparison);
   const changed = render({ ...review, diff: { fromRevision: 2,
     nodes: [{ id: 'store', change: 'modified', fields: ['sourcePaths'],
       before: { name: 'Store', paths: ['src/old.ts'] }, after: { name: 'Store', paths: ['src/store.ts'] } }],
     edges: [{ from: 'client', to: 'store', change: 'removed', before: { kind: 'dependency' } },
       { from: 'store', to: 'cache', change: 'added', after: { kind: 'association', member: 'cache', fromDeclaration: 'Store', toDeclaration: 'Cache' } }],
-  } }, zh);
-  for (const value of ['2 → 3', 'src/old.ts', 'src/store.ts', zh.sourcePaths, zh.modified, zh.removed, zh.added,
-    'client → store', 'store → cache', 'Store.cache → Cache', zh.association]) expect(changed.text).toContain(value);
-  expect(changed.find(zh.changes)?.props['aria-expanded']).toBe(true);
-  expect(changed.find(zh.sources)?.props['aria-expanded']).toBe(false);
+  } });
+  for (const value of ['2 → 3', 'src/old.ts', 'src/store.ts', 'Source paths', 'Modified', 'Removed', 'New',
+    'client → store', 'store → cache', 'Store.cache → Cache', 'Association']) expect(changed.text).toContain(value);
+  expect(changed.find(en.changes)?.props['aria-expanded']).toBe(true);
+  expect(changed.find(en.sources)?.props['aria-expanded']).toBe(false);
 });
 
 test('preserves declaration direction for parallel dependencies with stale evidence', () => {
-  render(review, zh).click(zh.sources);
-  const { text } = render({ ...review, staleEvidence: [0, 1] }, zh);
-  expect(text).toContain('依赖 · Service → store');
-  expect(text).toContain('依赖 · client → Service');
+  render(review).click(en.sources);
+  const { text } = render({ ...review, staleEvidence: [0, 1] });
+  expect(text).toContain('Dependency · Service → store');
+  expect(text).toContain('Dependency · client → Service');
 });
 
 test('distinguishes a declaration moving from the source to the target of a dependency', () => {

@@ -45,7 +45,8 @@
 .modulo-checking progress { width: 48px; height: 5px; accent-color: var(--modulo-accent); }
 .modulo-recheck { display: grid; place-items: center; width: 28px; height: 28px; }
 .modulo-recheck:disabled { opacity: .5; cursor: default; }
-.modulo-review button:enabled:hover { background: var(--modulo-hover); color: var(--dsw-alias-label-primary); }
+/* Expanded sections and file links keep their own colors on hover. */
+.modulo-review button:where(:enabled:hover) { background: var(--modulo-hover); color: var(--dsw-alias-label-primary); }
 .modulo-session-graph [data-state='unchanged'] { --modulo-state: var(--dsw-alias-state-success-primary); }
 .modulo-session-graph :is([data-state='modified'], [data-state='skipped']) { --modulo-state: var(--dsw-alias-state-warn-primary); }
 .modulo-session-graph [data-state='unknown'] { --modulo-state: var(--dsw-alias-state-idle-primary); }
@@ -94,5 +95,5 @@
 .modulo-file-group li > div small { display: block; font-size: inherit; color: var(--modulo-muted); }
 .modulo-file-group del { color: var(--modulo-muted); }
 .modulo-file-group ins { text-decoration: none; }
-.modulo-review .modulo-path-button { text-align: start; min-width: 0; color: var(--modulo-accent); padding: 1px 4px; margin: -1px -4px; }
+.modulo-review .modulo-path-button { text-align: start; min-width: 0; color: var(--dsw-alias-link); padding: 1px 4px; margin: -1px -4px; }
 .modulo-review code { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

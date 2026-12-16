@@ -1,14 +1,15 @@
 .modulo-session-graph {
-  --modulo-accent: var(--dsw-alias-brand-primary);
-  --modulo-line: var(--dsw-alias-border-l2);
+  --modulo-accent: var(--dsw-alias-state-business-primary);
+  --modulo-line: var(--dsw-alias-border-l3);
   --modulo-muted: var(--dsw-alias-label-secondary);
   --modulo-paper: var(--dsw-alias-bg-base);
-  --modulo-canvas: var(--dsw-alias-bg-layer-1);
-  --modulo-hover: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  --modulo-canvas: var(--dsw-alias-bg-module-platform);
+  --modulo-hover: var(--dsw-alias-interactive-bg-hover);
   --modulo-wire: color-mix(in srgb, var(--modulo-muted) 86%, var(--modulo-accent));
   --modulo-tint: color-mix(in srgb, var(--modulo-accent) 9%, var(--modulo-paper));
   --modulo-stroke: color-mix(in srgb, var(--modulo-accent) 22%, var(--modulo-line));
-  --modulo-shadow: 0 2px 5px var(--modulo-hover), 0 1px 2px var(--modulo-hover);
+  --modulo-soft-shadow: color-mix(in srgb, var(--dsw-static-blue-950) 4%, transparent);
+  --modulo-shadow: 0 2px 5px color-mix(in srgb, var(--dsw-static-blue-950) 6%, transparent), 0 1px 2px var(--modulo-soft-shadow);
   display: grid;
   gap: 0.875rem;
   min-width: 0;
@@ -31,7 +32,7 @@
   /* A tall composer can leave less room than the wrapped controls and legend. */
   overflow: auto;
   scrollbar-width: thin;
-  box-shadow: 0 2px 8px var(--modulo-hover);
+  box-shadow: 0 2px 8px var(--modulo-soft-shadow);
 }
 .modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
 .modulo-uml-tools { flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
@@ -80,7 +81,7 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--modulo-accent);
+  color: var(--dsw-alias-link);
   font: inherit;
   cursor: pointer;
 }
@@ -348,7 +349,7 @@
 .modulo-uml-relationship-list summary:focus-visible, .modulo-review button:focus-visible { outline: 2px solid var(--modulo-accent); outline-offset: 1px; }
 .modulo-uml-relationship-list li + li { margin-block-start: 4px; }
 .modulo-source-link {
-  color: var(--modulo-accent);
+  color: var(--dsw-alias-link);
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }

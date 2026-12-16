@@ -6,7 +6,7 @@ import * as clientRegistry from '@deepseek-ai/dsh-typert-registry/client';
 import { build } from 'esbuild';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
-import { expect, test, vi } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
 import type { ArchitectureSubscription } from '../../src/client/architecture-subscription.ts';
 import type { SourceNavigation } from '../../src/client/source-navigation.ts';
@@ -19,12 +19,24 @@ interface Entry {
   inject?: unknown;
 }
 
-test('registers a read-only conversation tab and restores the last directory for its session', async () => {
+let bundle: string;
+beforeAll(async () => {
   const { outputFiles } = await build({
     entryPoints: [fileURLToPath(new URL('../../src/client/index.tsx', import.meta.url))],
     bundle: true, platform: 'browser', format: 'cjs', write: false,
     external: ['react'], loader: { '.css': 'text' },
   });
+  bundle = outputFiles[0]!.text;
+});
+
+test('uses the blue DSH accent and a distinct canvas for the diagram in both themes', () => {
+  // The default brand token matches the foreground in both DSH palettes.
+  expect(bundle.match(/--modulo-accent:\s*var\(([^)]+)\)/)?.[1]).toBe('--dsw-alias-state-business-primary');
+  expect(bundle.match(/--modulo-canvas:\s*var\(([^)]+)\)/)?.[1]).toBe('--dsw-alias-bg-module-platform');
+  expect(bundle.includes('var(--dsw-alias-brand-primary)')).toBe(false);
+});
+
+test('registers a read-only English conversation tab and restores the last directory for its session', async () => {
   const browser = { exports: {} as { inject: string[]; apply(ctx: Context): Promise<() => Promise<void>> } };
   // Exercise the registered tab's effects without a DOM. Supply the received
   // snapshot while keeping initialDirectory and the session cache real.
@@ -40,7 +52,7 @@ test('registers a read-only conversation tab and restores the last directory for
     useRef: () => ({}),
     useEffect: (effect: () => (() => void) | undefined) => effect()?.(),
   };
-  runInNewContext(outputFiles[0]!.text, {
+  runInNewContext(bundle, {
     module: browser,
     setTimeout, clearTimeout,
     require(name: string) {
@@ -71,11 +83,12 @@ test('registers a read-only conversation tab and restores the last directory for
     await ctx.plugin(clientGateway);
     const client = ctx.plugin(browser.exports);
     await client;
-    expect(registerLocale).toHaveBeenCalledExactlyOnceWith('modulo', {
-      en: expect.objectContaining({ title: 'Project architecture', fileMembers: 'Module scope', dependency: 'Dependency', retry: 'Retry',
-        hideExternal: 'Hide external dependencies', showExternal: 'Show external dependencies' }),
-      zh: expect.objectContaining({ title: '项目架构', recheck: '重新检查源码', modified: '已修改' }),
-    });
+    expect(registerLocale).toHaveBeenCalledExactlyOnceWith('modulo', 'en', expect.objectContaining({
+      title: 'Project architecture', fileMembers: 'Module scope', dependency: 'Dependency', retry: 'Retry',
+      hideExternal: 'Hide external dependencies', showExternal: 'Show external dependencies',
+      sources: 'Source files', changes: 'Graph changes', recheck: 'Recheck sources', modified: 'Modified',
+    }));
+    expect(Object.values(registerLocale.mock.calls[0]![2]).join('')).not.toMatch(/\p{Script=Han}/u);
     expect(register).toHaveBeenCalledTimes(1);
     const [entry, component] = register.mock.calls[0]!;
     expect(entry).toMatchObject({ name: 'conversation.view', id: 'modulo', label: 'modulo' });
