@@ -3,10 +3,11 @@ import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
 import { z, ZodError } from 'zod';
 import { ArchitectureStore, projectArchitecturePath } from '../persistence/architecture-store.ts';
-import { authoredArchitectureGraphSchema, projectArchitectureSchema } from '../contracts/architecture-model.ts';
-import type { AuthoredArchitectureGraph, SessionArchitecture } from '../contracts/architecture-model.ts';
+import { authoredArchitectureGraphSchema, authoredGraphFields, projectArchitectureSchema } from '../contracts/architecture-model.ts';
+import type { SessionArchitecture } from '../contracts/architecture-model.ts';
 import type { ArchitectureRequest, ArchitectureReview } from '../contracts/architecture-protocol.ts';
 import { reviewArchitectureSources, verifyArchitectureSources } from './architecture-sources.ts';
+import { mergeArchitecture, mergeFingerprints } from './architecture-update.ts';
 import { ProjectAccessError, ProjectValidationError } from './project-errors.ts';
 import { SessionAccess } from './session-access.ts';
 import { discoverSources } from './source-discovery.ts';
@@ -31,6 +32,19 @@ function sessionArchitecture(sessionId: string, text: string | undefined): Sessi
   return { sessionId, revision, graph };
 }
 
+function validateGraph<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error: unknown) {
+    if (!(error instanceof ZodError)) throw error;
+    throw new ProjectValidationError(error.issues.map(issue => {
+      const path = issue.path.reduce<string>((key, segment) => typeof segment === 'number'
+        ? `${key}[${segment}]` : `${key}.${String(segment)}`, 'graph');
+      return `${path}: ${issue.message}`;
+    }));
+  }
+}
+
 /** Shared project use cases for Agent tools and the browser Remote service. */
 export class ProjectService {
   private readonly access: SessionAccess;
@@ -50,15 +64,25 @@ export class ProjectService {
     return sessionArchitecture(sessionId, await this.store.read(workspace, signal));
   }
 
-  private async commitValidatedGraph(
-    policy: NonNullable<Parameters<Context['fs']['writeText']>[4]>, graph: AuthoredArchitectureGraph, signal: AbortSignal,
-  ) {
-    const fingerprints = await verifyArchitectureSources(this.ctx.fs, policy.workspaceRoot, graph, signal);
-    const inventory = await discoverSources(this.ctx.fs, policy.workspaceRoot, graph.sourceRoot, signal);
-    return this.store.update(policy, text => {
+  private async save(input: unknown, execution: ToolRunContext, removeIds?: readonly string[]) {
+    const { resolvePolicy } = this.access.authorizeAgent(execution);
+    const signal = execution.signal;
+    const submitted = validateGraph(() => (removeIds ? authoredGraphFields : authoredArchitectureGraphSchema).parse(input));
+    const policy = resolvePolicy();
+    const reviewed = new Set(submitted.modules.flatMap(module => module.sourcePaths));
+    return this.store.update(policy, async text => {
       const previous = text === undefined ? undefined : parseRecord(text);
-      const record = storedRecord.parse({ revision: (previous?.revision ?? 0) + 1, graph, fingerprints, inventory });
-      return { text: `${JSON.stringify(record, null, 2)}\n`, result: record };
+      if (removeIds && !previous) throw new ProjectValidationError(['Save a complete graph before making incremental updates.']);
+      const graph = removeIds && previous
+        ? validateGraph(() => mergeArchitecture(previous.graph, submitted, removeIds)) : submitted;
+      const verified = await verifyArchitectureSources(this.ctx.fs, policy.workspaceRoot, graph, signal);
+      const fingerprints = removeIds ? mergeFingerprints(previous?.fingerprints, verified, reviewed) : verified;
+      // An incremental review cannot establish when unrelated, unmapped files appeared.
+      const inventory = removeIds ? previous?.inventory : await discoverSources(this.ctx.fs, policy.workspaceRoot, graph.sourceRoot, signal);
+      const revision = (previous?.revision ?? 0) + 1;
+      const record = storedRecord.parse({ revision, graph, fingerprints, inventory });
+      return { text: `${JSON.stringify(record, null, 2)}\n`,
+        result: { revision, moduleCount: graph.modules.length, dependencyCount: graph.dependencies.length } };
     }, signal);
   }
 
@@ -91,22 +115,12 @@ export class ProjectService {
     return this.review(resolvePolicy().workspaceRoot, sessionId, execution.signal);
   }
 
-  async saveForAgent(input: unknown, execution: ToolRunContext) {
-    const { resolvePolicy } = this.access.authorizeAgent(execution);
-    let graph;
-    try {
-      graph = authoredArchitectureGraphSchema.parse(input);
-    } catch (error: unknown) {
-      if (!(error instanceof ZodError)) throw error;
-      throw new ProjectValidationError(error.issues.map(issue => {
-        const path = issue.path.reduce<string>((key, segment) => typeof segment === 'number'
-          ? `${key}[${segment}]` : `${key}.${String(segment)}`, 'graph');
-        return `${path}: ${issue.message}`;
-      }));
-    }
-    const policy = resolvePolicy();
-    const saved = await this.commitValidatedGraph(policy, graph, execution.signal);
-    return { revision: saved.revision, moduleCount: saved.graph.modules.length, dependencyCount: saved.graph.dependencies.length };
+  saveForAgent(input: unknown, execution: ToolRunContext) {
+    return this.save(input, execution);
+  }
+
+  updateForAgent(input: unknown, removeIds: readonly string[], execution: ToolRunContext) {
+    return this.save(input, execution, removeIds);
   }
 
   async getForBrowser(request: ArchitectureRequest, invocation: RemoteInvocation | undefined): Promise<SessionArchitecture> {

@@ -53,13 +53,17 @@ test('registers the skill, tools, and Remote endpoints and reads the project gra
     const gateway = new TypertGatewayService(ctx, {});
     const plugin = ctx.plugin(host);
     await plugin;
-    expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
+    expect(ctx.tools.getAll().map(tool => tool.name).sort()).toEqual([
+      'modulo_get_architecture', 'modulo_review_architecture', 'modulo_set_architecture', 'modulo_update_architecture',
+    ]);
     const skills = await ctx.skills.list({ cwd: root });
     expect(skills).toEqual([expect.objectContaining({
       name: 'modulo-architecture', source: 'bundled', invocation: { modelInvocable: true, userInvocable: true },
     })]);
     const skill = await ctx.skills.get('modulo-architecture', { cwd: root });
     expect(skill?.content).toContain('`modulo_set_architecture`');
+    expect(skill?.content).toContain('`modulo_review_architecture`');
+    expect(skill?.content).toContain('`modulo_update_architecture`');
     expect(skill?.content).toContain('English PascalCase');
     expect(skill?.content).toContain('Omit parameter types, default values, and return types.');
     const request = { namespace: 'modulo', method: 'watchArchitecture', peer: browserPeer,

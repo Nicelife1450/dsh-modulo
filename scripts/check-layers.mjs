@@ -161,7 +161,7 @@ export function checkLayers({ rootDir = process.cwd(), tsconfigPath = 'tsconfig.
     const namedTypeOnly = bindings => bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every(item => item.isTypeOnly);
     const visit = node => {
       if (from === 'src/host/project-service.ts' && ts.isClassDeclaration(node) && node.name?.text === 'ProjectService') {
-        const publicMethods = new Set(['getForAgent', 'saveForAgent', 'reviewForAgent',
+        const publicMethods = new Set(['getForAgent', 'saveForAgent', 'updateForAgent', 'reviewForAgent',
           'getForBrowser', 'watchForBrowser', 'reviewForBrowser', 'close']);
         for (const member of node.members) {
           if (ts.isConstructorDeclaration(member)) {

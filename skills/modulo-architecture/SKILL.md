@@ -7,8 +7,16 @@ description: Builds or updates the shared architecture diagram for the current D
 
 1. Inspect the current project's source and respect the user's requested scope. Call `modulo_get_architecture` before updating the shared graph and reuse the IDs of modules that still represent the same code.
 2. Choose the source root that should be visible when the graph opens, such as `src`. Use `.` for the session workspace root when the relevant source spans several top-level directories. Include relevant source files even if they have no edges.
-3. Inspect the files, their direct dependencies, and their cross-file members before every save. Include relevant direct dependencies from elsewhere in the workspace. Read declarations and their callers or consumers. Convert legacy `uml` groups into file-level `members` or named `declarations` after checking the source.
-4. Submit one node per file, with verified file-to-file edges, using `modulo_set_architecture`. This saves `.agents/modulo/architecture.json` relative to the project directory and updates the project graph across its DSH conversations. Summarize the saved update in the current conversation.
+3. For a saved graph, call `modulo_review_architecture` to check files and evidence. Compare the revision with the graph you read. Fetch it again if the revision changed. For a status question, report the findings without writing.
+4. For a new graph, a full redraw, a different source root or a legacy graph without `sourceRoot`, inspect every included file, its direct dependencies and its cross-file members. Convert legacy `uml` groups into `members` or named `declarations`. Save one node per file with verified file-to-file edges using `modulo_set_architecture`.
+5. For a targeted update, follow the incremental procedure below. Both save tools update the shared project file `.agents/modulo/architecture.json` and the project’s DSH panels. Summarize the saved revision and any remaining gaps.
+
+## Incremental updates
+
+- Check modified, missing and unknown paths, new and previously unmapped files, and skipped directories. `staleEvidence` contains zero-based indices into the saved `dependencies`. An unchanged file is omitted from `files`. Check the actual source to confirm any move, deletion or dependency change.
+- Inspect the affected callers and targets, following references across directories. Include files from elsewhere in the workspace when relevant. Expand the review if incoming references, declarations or cross-file members changed.
+- Use `modulo_update_architecture` with the existing `graph.sourceRoot`. Send complete `graph.modules` entries for new and reanalyzed files and **all** their outgoing `graph.dependencies`, including edges to unchanged files. Omitted outgoing edges of these nodes are removed. Include the caller to change an incoming edge. Reuse a moved file’s ID.
+- Put confirmed removals in `removeIds`. Their incoming and outgoing edges are removed together. For removals alone use empty module and dependency arrays. Leave unrelated files out of the update so their fingerprints remain intact. If validation fails, correct the reported paths or evidence before saving again.
 
 ## Graph fields
 

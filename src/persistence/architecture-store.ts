@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { FsTarget, FsVersion } from '@deepseek-ai/dsh-fs';
 
 type GraphFile = { target: FsTarget; version?: FsVersion };
+type Publication<Result> = { text: string; result: Result };
 type WritePolicy = NonNullable<Parameters<Context['fs']['writeText']>[4]>;
 
 export const projectArchitecturePath = '.agents/modulo/architecture.json';
@@ -46,7 +47,7 @@ export class ArchitectureStore {
   /** Re-run the caller's transformation on the newest text after a CAS conflict. */
   async update<Result>(
     policy: WritePolicy,
-    transform: (previous: string | undefined) => { text: string; result: Result },
+    transform: (previous: string | undefined) => Publication<Result> | Promise<Publication<Result>>,
     requestSignal: AbortSignal,
   ): Promise<Result> {
     const signal = this.signal(requestSignal);
@@ -55,7 +56,8 @@ export class ArchitectureStore {
       try {
         const { target, version } = await this.graphFile(root, signal);
         const previous = version === undefined ? undefined : await this.fs.readText(target, signal);
-        const { text, result } = transform(previous);
+        const { text, result } = await transform(previous);
+        signal.throwIfAborted();
         await this.fs.writeText(target, text,
           version === undefined ? { kind: 'createIfAbsent' } : { kind: 'replaceIfVersion', version }, signal, policy);
         return result;

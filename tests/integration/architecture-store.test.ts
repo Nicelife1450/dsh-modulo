@@ -135,6 +135,38 @@ it('assigns distinct project revisions to concurrent authorized saves and reopen
   });
 });
 
+it('reapplies disjoint incremental edits to the latest record after a concurrent publication', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const first = await createAgent(ctx, project), second = await createAgent(ctx, project);
+    await projects.saveForAgent(authoredGraph, execution(first));
+    const updates = [first, second].map((agent, index) => {
+      const module = { ...authoredGraph.modules[index]!, responsibility: `Revision for file ${index}` };
+      const dependencies = authoredGraph.dependencies.filter(edge => edge.from === module.id);
+      return projects.updateForAgent({ sourceRoot: 'src', modules: [module], dependencies }, [], execution(agent));
+    });
+    expect((await Promise.all(updates)).map(saved => saved.revision).sort()).toEqual([2, 3]);
+    const result = await projects.getForAgent(execution(first));
+    expect(result.graph?.modules.slice(0, 2).map(m => m.responsibility)).toEqual(['Revision for file 0', 'Revision for file 1']);
+    expect(result.graph?.dependencies).toEqual(expect.arrayContaining(authoredGraph.dependencies));
+  });
+});
+
+it('does not invent baselines for older unreviewed files or silently migrate grouped nodes', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const run = execution(await createAgent(ctx, project));
+    const record = join(project, graphPath);
+    await mkdir(dirname(record), { recursive: true });
+    const first = authoredGraph.modules[0]!;
+    const input = { sourceRoot: 'src', modules: [first], dependencies: authoredGraph.dependencies.filter(edge => edge.from === first.id) };
+    await writeFile(record, JSON.stringify({ revision: 1, graph: sessionGraph }));
+    await expect(projects.updateForAgent(input, [], run)).rejects.toThrow('legacy graph');
+    await writeFile(record, JSON.stringify({ revision: 1, graph: authoredGraph }));
+    await projects.updateForAgent(input, [], run);
+    expect((await projects.reviewForAgent(run)).files.map(file => file.reason ?? file.status))
+      .toEqual(['unchanged', 'noBaseline', 'noBaseline']);
+  });
+});
+
 it('preserves the saved project revision when a graph fails validation', async () => {
   await withProject(async (ctx, projects, project) => {
     const agent = await createAgent(ctx, project);

@@ -5,6 +5,7 @@ import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools';
 import type { ParameterSchemaSpec, ValueSchemaSpec } from '@deepseek-ai/dsh-tools';
 import { z } from 'zod';
 import { architectureGraphSchema, authoredGraphFields } from '../contracts/architecture-model.ts';
+import { architectureReviewSchema } from '../contracts/architecture-review.ts';
 import type { ProjectService } from './project-service.ts';
 import { ProjectValidationError } from './project-errors.ts';
 
@@ -64,6 +65,23 @@ function rejectUnknownArguments(args: object, allowed: readonly string[]): void 
   if (extras.length) throw new ToolArgsError(extras.map(key => `Unknown field ${JSON.stringify(key)}.`));
 }
 
+const saveOutput = {
+  schema: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      revision: { type: 'integer', required: true },
+      moduleCount: { type: 'integer', required: true },
+      dependencyCount: { type: 'integer', required: true },
+    },
+  },
+  render: renderJson,
+} as const;
+
+function toolFailure(error: unknown): never {
+  if (error instanceof ProjectValidationError) throw new ToolArgsError(error.issues);
+  throw error;
+}
+
 /** Register read and write tools in the Host's ordinary DSH tool registry. */
 export function registerArchitectureTools(ctx: Context, projects: ProjectService) {
   return ctx.effect(function* () {
@@ -89,27 +107,40 @@ export function registerArchitectureTools(ctx: Context, projects: ProjectService
     }));
     yield ctx.tools.register(defineTool({
       name: 'modulo_set_architecture',
-      description: 'Save the complete graph in the current project directory and update all modulo panels for that project. Use when asked to draw or update the project architecture. Inspect source files to verify nodes and direct relationships.',
+      description: 'Save a complete graph after inspecting all included source files and direct relationships. Replaces the shared project graph and all source baselines. For a partial review use modulo_update_architecture.',
       parameters: { graph: { ...authoredGraphSchema, required: true } },
-      output: {
-        schema: {
-          type: 'object', additionalProperties: false,
-          properties: {
-            revision: { type: 'integer', required: true },
-            moduleCount: { type: 'integer', required: true },
-            dependencyCount: { type: 'integer', required: true },
-          },
-        },
-        render: renderJson,
-      },
+      output: saveOutput,
       async execute(args, execution) {
         rejectUnknownArguments(args, ['graph']);
-        try {
-          return await projects.saveForAgent(args.graph, execution);
-        } catch (error) {
-          if (error instanceof ProjectValidationError) throw new ToolArgsError(error.issues);
-          throw error;
-        }
+        return projects.saveForAgent(args.graph, execution).catch(toolFailure);
+      },
+    }));
+    yield ctx.tools.register(defineTool({
+      name: 'modulo_review_architecture',
+      description: 'Check the saved graph against current source files without writing. Returns only changed, missing or unknown files, zero-based staleEvidence indices in the saved dependencies, and source discovery results.',
+      parameters: {},
+      output: { schema: graphToolSchema(architectureReviewSchema), render: renderJson },
+      async execute(args, execution) {
+        rejectUnknownArguments(args, []);
+        const result = await projects.reviewForAgent(execution);
+        return { ...result, files: result.files.filter(file => file.status !== 'unchanged') };
+      },
+    }));
+    yield ctx.tools.register(defineTool({
+      name: 'modulo_update_architecture',
+      description: 'Incrementally update a saved graph on request. Read and review it first. Submit complete nodes and ALL outgoing edges for every reviewed file. Include callers to change incoming edges. Retain stable IDs when files move.',
+      parameters: {
+        graph: { ...authoredGraphSchema, required: true, properties: {
+          sourceRoot: { ...authoredGraphSchema.properties.sourceRoot, description: 'Keep the current graph’s sourceRoot.' },
+          modules: { ...modulesProperty, description: 'Only new and reanalyzed files, one complete node per file. Use [] for removals only.' },
+          dependencies: { ...dependenciesProperty, description: 'Replace all outgoing edges of submitted nodes. Targets can be unchanged files. Use [] if none remain.' },
+        } },
+        removeIds: { type: 'array', items: { type: 'string' }, description: 'Delete these node IDs and all their incoming and outgoing edges.' },
+      },
+      output: saveOutput,
+      async execute(args, execution) {
+        rejectUnknownArguments(args, ['graph', 'removeIds']);
+        return projects.updateForAgent(args.graph, args.removeIds ?? [], execution).catch(toolFailure);
       },
     }));
   }, 'modulo: architecture tools');

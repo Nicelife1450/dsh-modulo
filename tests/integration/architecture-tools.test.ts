@@ -103,6 +103,74 @@ test('rechecks dependency evidence after a source edit and preserves the last va
   });
 });
 
+test('reviews and updates only inspected files, keeping unreviewed changes and pending discoveries visible', async () => {
+  await withHost(async ctx => {
+    const agent = await createTestAgent(ctx);
+    const root = ctx.sandboxPolicy.workspaceRoot;
+    const current = () => call(ctx, agent, 'modulo_review_architecture', {});
+    const update = (modules: typeof graph.modules, dependencies: typeof graph.dependencies, removeIds?: string[]) =>
+      call(ctx, agent, 'modulo_update_architecture', { graph: { sourceRoot: 'src', modules, dependencies }, removeIds });
+    const orders = graph.modules[0]!, payments = graph.modules[1]!;
+    await expect(current()).resolves.toMatchObject({ isError: false, value: { revision: 0, files: [] } });
+    await expect(update([orders], [])).resolves.toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph })).resolves.toMatchObject({ isError: false });
+    const read = () => readFile(join(root, graphPath), 'utf8');
+    const before = await read();
+    const tax = { id: 'tax', name: 'Tax', responsibility: 'Calculate tax', sourcePaths: ['src/tax.ts'] };
+    await Promise.all(['src/orders/index.ts', 'src/payments/index.ts', 'src/tax.ts', 'src/later.ts'].map(path =>
+      writeFile(join(root, path), '// source changed')));
+    const changes = await current();
+    expect(changes).toMatchObject({ isError: false, value: { revision: 1, staleEvidence: [],
+      files: [orders, payments].map(node => ({ path: node.sourcePaths[0], status: 'modified' })),
+      discovery: { added: ['src/later.ts', 'src/tax.ts'], unmapped: ['src/orders/query.ts'] },
+    } });
+    expect(JSON.stringify(changes)).not.toMatch(/sha256|fingerprints|source changed/);
+    expect(await read()).toEqual(before);
+    const edges = [{ from: 'orders', to: 'tax' }, { from: 'tax', to: 'payments' }];
+    await expect(update([orders, tax], edges)).resolves.toMatchObject({ isError: false,
+      value: { revision: 2, moduleCount: 3, dependencyCount: 2 } });
+    await expect(current()).resolves.toMatchObject({ isError: false, value: { revision: 2,
+      files: [{ path: 'src/payments/index.ts', status: 'modified' }], discovery: { added: ['src/later.ts'] },
+    } });
+    await expect(call(ctx, agent, 'modulo_get_architecture', {})).resolves.toMatchObject({
+      value: { graph: { modules: [orders, payments, tax], dependencies: edges } },
+    });
+    const stable = await read();
+    for (const invalid of [() => update([tax], edges), () => update([], [], ['bogus']),
+      () => update([{ ...tax, sourcePaths: ['src/outside/nested/index.ts'] }], [])]) {
+      await expect(invalid()).resolves.toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+      expect(await read()).toEqual(stable);
+    }
+    await rm(join(root, 'src/tax.ts'));
+    await expect(update([], [], ['tax'])).resolves.toMatchObject({ isError: false,
+      value: { revision: 3, moduleCount: 2, dependencyCount: 0 } });
+    await expect(update([payments], [])).resolves.toMatchObject({ isError: false, value: { revision: 4 } });
+    await expect(current()).resolves.toMatchObject({ isError: false, value: { revision: 4, files: [] } });
+    expect(JSON.parse(await read()).fingerprints.map((file: { path: string }) => file.path)).toEqual(['src/orders/index.ts', 'src/payments/index.ts']);
+  });
+});
+
+test('a partial save validates retained citations and leaves the previous graph intact on failure', async () => {
+  await withHost(async ctx => {
+    const agent = await createTestAgent(ctx);
+    const path = join(ctx.sandboxPolicy.workspaceRoot, 'src/orders/index.ts');
+    const record = join(ctx.sandboxPolicy.workspaceRoot, graphPath);
+    const text = "import '../payments/index.ts';";
+    await writeFile(path, text);
+    const cited = { ...graph, dependencies: [{ ...graph.dependencies[0], evidence: { line: 1, text } }] };
+    await expect(call(ctx, agent, 'modulo_set_architecture', { graph: cited })).resolves.toMatchObject({ isError: false });
+    const saved = await readFile(record, 'utf8');
+    await writeFile(path, `\n${text}`);
+    await expect(call(ctx, agent, 'modulo_review_architecture', {})).resolves.toMatchObject({
+      isError: false, value: { revision: 1, staleEvidence: [0] },
+    });
+    await expect(call(ctx, agent, 'modulo_update_architecture', {
+      graph: { sourceRoot: 'src', modules: [graph.modules[1]], dependencies: [] },
+    })).resolves.toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } });
+    expect(await readFile(record, 'utf8')).toBe(saved);
+  });
+});
+
 test('native tools share a graph across sessions in the same project and isolate different project directories', async () => {
   await withHost(async ctx => {
     const project = ctx.sandboxPolicy.workspaceRoot;
@@ -114,7 +182,13 @@ test('native tools share a graph across sessions in the same project and isolate
     const logged: SessionEvent[] = [];
     ctx.on('session/event', (session, event) => { if (session === current.session) logged.push(event); });
     const states = ctx.tools.getAll(current).map(tool => projectToolSchema(tool, false));
-    expect(states.map(tool => tool.name)).toEqual(['modulo_get_architecture', 'modulo_set_architecture']);
+    expect(states.map(tool => tool.name)).toEqual(['modulo_get_architecture', 'modulo_set_architecture',
+      'modulo_review_architecture', 'modulo_update_architecture']);
+    expect(states[3]?.parameters).toMatchObject({ required: ['graph'], properties: {
+      graph: { required: ['sourceRoot', 'modules', 'dependencies'], properties: {
+        dependencies: { description: expect.stringContaining('all outgoing edges') },
+      } }, removeIds: { type: 'array', items: { type: 'string' } },
+    } });
     expect(states[1]?.parameters).toMatchObject({ required: ['graph'], properties: { graph: {
       required: ['sourceRoot', 'modules', 'dependencies'],
       properties: {
@@ -367,6 +441,16 @@ test('rejects missing or forged session identity and a model-supplied session ID
     const other = await createTestAgent(ctx);
     const forged = { ...current };
     const unknown = { ...current, id: 'missing-session' as Agent['id'] };
+    for (const [name, args] of [['modulo_review_architecture', {}], ['modulo_update_architecture', { graph }]] as const) {
+      for (const actor of [undefined, forged, unknown]) {
+        await expect(call(ctx, actor, name, args)).resolves.toMatchObject({
+          isError: true, error: { message: expect.stringContaining('live Agent session') },
+        });
+      }
+      await expect(call(ctx, current, name, { ...args, sessionId: other.id })).resolves.toMatchObject({
+        isError: true, error: { message: expect.stringContaining('sessionId') },
+      });
+    }
     for (const agent of [undefined, forged, unknown]) {
       await expect(call(ctx, agent, 'modulo_set_architecture', { graph })).resolves.toMatchObject({
         isError: true, error: { message: expect.stringContaining('live Agent session') },
@@ -393,7 +477,11 @@ test('rejects missing or forged session identity and a model-supplied session ID
 test('keeps DSH tool policy in the dispatch path and unregisters on unload', async () => {
   await withHost(async (ctx, unload) => {
     const agent = await createTestAgent(ctx);
-    ctx.tools.guard(execution => execution.name === 'modulo_set_architecture' ? 'This session cannot save an architecture graph.' : undefined);
+    ctx.tools.guard(execution => ['modulo_set_architecture', 'modulo_update_architecture'].includes(execution.name)
+      ? 'This session cannot save an architecture graph.' : undefined);
+    await expect(call(ctx, agent, 'modulo_update_architecture', { graph })).resolves.toMatchObject({
+      isError: true, error: { message: 'This session cannot save an architecture graph.' },
+    });
     await expect(call(ctx, agent, 'modulo_set_architecture', { graph })).resolves.toMatchObject({
       isError: true, error: { message: 'This session cannot save an architecture graph.' },
     });
