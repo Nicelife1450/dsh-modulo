@@ -19,6 +19,15 @@ export class ModuloArchitectureService extends TypertRemoteService {
     }
   }
 
+  async reviewArchitecture(request: ArchitectureRequest) {
+    try {
+      return await this.projects.reviewForBrowser(request, this.ctx.invocation);
+    } catch (error) {
+      if (error instanceof ProjectAccessError) throw new RemoteError('modulo/forbidden', error.message, {});
+      throw error;
+    }
+  }
+
   async *watchArchitecture(request: ArchitectureRequest, signal: AbortSignal) {
     try {
       yield* this.projects.watchForBrowser(request, signal, this.ctx.invocation);

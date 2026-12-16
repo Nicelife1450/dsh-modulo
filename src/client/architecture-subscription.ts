@@ -1,9 +1,34 @@
-import type { ArchitectureRemote } from '../contracts/architecture-protocol.ts';
-import type { SessionArchitecture } from '../contracts/architecture-protocol.ts';
+import type { ArchitectureRemote, ArchitectureReview, SavedArchitecture, SessionArchitecture } from '../contracts/architecture-protocol.ts';
 
 export interface ArchitectureSubscription {
   readonly status: 'loading' | 'live' | 'reconnecting' | 'failed';
   readonly view?: SessionArchitecture;
+}
+
+// A checkout or a workspace change can replace a graph without increasing its
+// revision. The effect owning this request also disposes it on every new frame.
+export function requestReview(remote: Pick<ArchitectureRemote, 'reviewArchitecture'>, view: SavedArchitecture,
+  receive: (result: ArchitectureReview | 'failed') => void) {
+  let disposed = false;
+  async function check() {
+    try {
+      const response = await remote.reviewArchitecture({ sessionId: view.sessionId });
+      if (disposed) return;
+      if (response.ok && response.value.sessionId === view.sessionId && response.value.revision === view.revision) {
+        const paths = new Set(view.graph.modules.flatMap(module => module.sourcePaths));
+        const { files } = response.value;
+        if (paths.size === files.length && files.every(file => paths.delete(file.path))) {
+          receive(response.value);
+          return;
+        }
+      }
+    } catch {
+      // The diagram remains usable if the read-only check is unavailable.
+    }
+    if (!disposed) receive('failed');
+  }
+  void check();
+  return () => { disposed = true; };
 }
 
 export function subscribeArchitecture(

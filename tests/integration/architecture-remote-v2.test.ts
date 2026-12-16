@@ -71,6 +71,7 @@ it('shares a project between live and cold sessions through the authorized brows
       await expect(gateway.invoke({ ...request, peer: guest })).rejects.toMatchObject({
         code: 'modulo/forbidden', message: 'The requested session is unavailable to this browser.', details: {},
       });
+      await expect(gateway.invoke({ ...request, method: 'reviewArchitecture', peer: guest })).rejects.toMatchObject({ code: 'modulo/forbidden' });
       await expect(gateway.invoke({ ...request, args: { request: { sessionId: 'another-profile' } } })).rejects.toMatchObject({
         code: 'modulo/forbidden', message: 'The requested session is unavailable to this browser.', details: {},
       });
@@ -95,6 +96,9 @@ it('shares a project between live and cold sessions through the authorized brows
         await expect(gateway.invoke(request)).resolves.toEqual(liveSaved);
         await expect(gateway.invoke(coldRequest)).resolves.toEqual(coldSaved);
         await expect(stream.next()).resolves.toEqual({ done: false, value: coldSaved });
+        await expect(gateway.invoke({ ...coldRequest, method: 'reviewArchitecture' })).resolves.toMatchObject({
+          sessionId: cold.id, revision: 1, files: graph.modules.map(module => ({ path: module.sourcePaths[0], status: 'missing' })),
+        });
         const reconnected = (await gateway.stream({ ...request, method: 'watchArchitecture' }))[Symbol.asyncIterator]();
         try {
           await expect(reconnected.next()).resolves.toEqual({ done: false, value: liveSaved });

@@ -1,8 +1,8 @@
 import { RemoteStreamCarrierError } from '@deepseek-ai/dsh-api-gateway/client';
 import { afterEach, expect, test, vi } from 'vitest';
-import { subscribeArchitecture } from '../../src/client/architecture-subscription.ts';
+import { requestReview, subscribeArchitecture } from '../../src/client/architecture-subscription.ts';
 import type { ArchitectureSubscription } from '../../src/client/architecture-subscription.ts';
-import type { ArchitectureRemote } from '../../src/contracts/architecture-protocol.ts';
+import type { ArchitectureRemote, ArchitectureReview } from '../../src/contracts/architecture-protocol.ts';
 import type { SessionArchitecture } from '../../src/contracts/architecture-model.ts';
 
 const empty: SessionArchitecture = { sessionId: 'shop', revision: 0, graph: null };
@@ -28,6 +28,27 @@ function stream(frames: SessionArchitecture[], failure?: Error) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+test('drops a late file check even when the next workspace has the same revision', async () => {
+  const check = Promise.withResolvers<Awaited<ReturnType<ArchitectureRemote['reviewArchitecture']>>>();
+  const review: ArchitectureReview = { sessionId: 'shop', revision: 2, files: [{ path: 'src/orders.ts', status: 'modified' }], staleEvidence: [] };
+  const receive = vi.fn();
+  if (!filled.graph) throw new Error('Expected a saved graph');
+  const dispose = requestReview({ reviewArchitecture: () => check.promise }, filled, receive);
+  dispose();
+  check.resolve({ ok: true, value: review });
+  await check.promise;
+  expect(receive).not.toHaveBeenCalled();
+  for (const stale of [{ sessionId: 'other' }, { revision: 1 }, { files: [] }]) {
+    const remote = { reviewArchitecture: async () => ({ ok: true as const, value: { ...review, ...stale } }) };
+    requestReview(remote, filled, receive);
+    await Promise.resolve();
+    expect(receive).toHaveBeenLastCalledWith('failed');
+  }
+  requestReview({ reviewArchitecture: async () => ({ ok: true, value: review }) }, filled, receive);
+  await Promise.resolve();
+  expect(receive).toHaveBeenLastCalledWith(review);
+});
 
 test('keeps the last view while reconnecting and follows project file revisions, including resets', async () => {
   vi.useFakeTimers();

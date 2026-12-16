@@ -3,6 +3,8 @@ import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry/types'
 import { z } from 'zod';
 import { sessionArchitectureSchema } from './architecture-model.ts';
 import type { SessionArchitecture } from './architecture-model.ts';
+import { architectureReviewSchema } from './architecture-review.ts';
+import type { ArchitectureReview } from './architecture-review.ts';
 
 const packageName = '@hexperus/dsh-modulo';
 const service = 'modulo';
@@ -11,6 +13,7 @@ export type ArchitectureRequest = z.infer<typeof architectureRequestSchema>;
 export interface ArchitectureRemote {
   getArchitecture(request: ArchitectureRequest): Promise<RemoteResult<SessionArchitecture>>;
   watchArchitecture(request: ArchitectureRequest): RemoteStreamHandle<SessionArchitecture, never>;
+  reviewArchitecture(request: ArchitectureRequest): Promise<RemoteResult<ArchitectureReview>>;
 }
 
 function codec(name: string, schema: z.ZodType) {
@@ -19,7 +22,7 @@ function codec(name: string, schema: z.ZodType) {
     decode: parse, encode: parse, jsonSchema: z.toJSONSchema(schema) };
 }
 
-const methods = ['getArchitecture', 'watchArchitecture'] as const;
+const methods = ['getArchitecture', 'watchArchitecture', 'reviewArchitecture'] as const;
 const descriptors = methods.map(method => ({
   id: `${packageName}#${service}/${method}`,
   service,
@@ -28,7 +31,8 @@ const descriptors = methods.map(method => ({
   invocation: { kind: 'direct' },
   ...(method === 'watchArchitecture' ? { mode: 'stream', cancellation: { parameter: 'signal' } } : {}),
   parameters: [{ name: 'request', wire: 'request', source: 'json', codec: codec('ArchitectureRequest', architectureRequestSchema) }],
-  result: codec('SessionArchitecture', sessionArchitectureSchema),
+  result: method === 'reviewArchitecture' ? codec('ArchitectureReview', architectureReviewSchema)
+    : codec('SessionArchitecture', sessionArchitectureSchema),
 } as const satisfies InvocationDescriptor));
 
 export const TYPERT = {
@@ -54,4 +58,5 @@ declare module '@deepseek-ai/dsh-typert-protocol/types' {
 
 // Public browser-safe graph types; Host implementations are never re-exported here.
 export type { ArchitectureGraph, AuthoredArchitectureGraph, SavedArchitecture, SessionArchitecture } from './architecture-model.ts';
+export type { ArchitectureReview, FileState } from './architecture-review.ts';
 export { umlRelationshipKinds } from './architecture-model.ts';

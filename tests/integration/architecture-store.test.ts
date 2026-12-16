@@ -150,6 +150,38 @@ it('preserves the saved project revision when a graph fails validation', async (
   });
 });
 
+it('publishes private fingerprints atomically and rechecks without writing or returning hashes', async () => {
+  await withProject(async (ctx, projects, project, browser) => {
+    const agent = await createAgent(ctx, project);
+    const run = execution(agent);
+    const check = () => projects.reviewForBrowser({ sessionId: agent.id }, invocation(browser, run.signal));
+    const path = authoredGraph.modules[0]!.sourcePaths[0]!;
+    const file = join(project, path);
+    const record = join(project, graphPath);
+    await writeFile(file, 'export class Orders {}');
+    await projects.saveForAgent(authoredGraph, run);
+    const before = await readFile(record, 'utf8');
+    expect(before).not.toContain('export class');
+    expect(JSON.parse(before).fingerprints).toHaveLength(3);
+    await writeFile(file, '// changed');
+    const changed = await check();
+    expect(changed.revision).toBe(1);
+    expect(changed.files[0]).toEqual({ path, status: 'modified' });
+    expect(JSON.stringify(changed)).not.toContain('sha256');
+    await expect(projects.reviewForAgent(run)).resolves.toEqual(changed);
+    await expect(projects.getForBrowser({ sessionId: agent.id }, invocation(browser, run.signal))).resolves.toEqual({
+      sessionId: agent.id, revision: 1, graph: authoredGraph,
+    });
+    await rm(file);
+    expect((await check()).files[0]).toEqual({ path, status: 'missing' });
+    await expect(projects.saveForAgent(authoredGraph, run)).rejects.toBeInstanceOf(ProjectValidationError);
+    expect(await readFile(record, 'utf8')).toEqual(before);
+    await writeFile(file, '// changed');
+    await projects.saveForAgent(authoredGraph, run);
+    expect((await check()).files[0]).toEqual({ path, status: 'unchanged' });
+  });
+});
+
 it('rejects an unregistered Agent before reads and writes', async () => {
   await withProject(async (ctx, projects, project) => {
     const trusted = await createAgent(ctx, project);

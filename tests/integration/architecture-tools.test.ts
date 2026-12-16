@@ -166,8 +166,13 @@ test('native tools share a graph across sessions in the same project and isolate
     await expect(call(ctx, separate, 'modulo_get_architecture', {})).resolves.toMatchObject({
       isError: false, value: { sessionId: separate.id, revision: 1, graph: separateGraph },
     });
-    expect(JSON.parse(await readFile(join(project, graphPath), 'utf8'))).toEqual({ revision: 2, graph: updated });
-    expect(JSON.parse(await readFile(join(otherProject, graphPath), 'utf8'))).toEqual({ revision: 1, graph: separateGraph });
+    expect(JSON.parse(await readFile(join(project, graphPath), 'utf8'))).toMatchObject({
+      revision: 2, graph: updated,
+      fingerprints: graph.modules.map(module => ({ path: module.sourcePaths[0], sha256: expect.stringMatching(/^[0-9a-f]{64}$/u) })),
+    });
+    expect(JSON.parse(await readFile(join(otherProject, graphPath), 'utf8'))).toMatchObject({
+      revision: 1, graph: separateGraph, fingerprints: [],
+    });
   });
 });
 

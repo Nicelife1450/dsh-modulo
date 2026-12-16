@@ -41,7 +41,9 @@ const [, client] = await Promise.all([
 ]);
 
 // Verify the actual browser dependency graph, including dependencies hidden behind re-exports.
-const publicContractInputs = new Set(['src/contracts/architecture-protocol.ts', 'src/contracts/architecture-model.ts']);
+const publicContractInputs = new Set([
+  'src/contracts/architecture-protocol.ts', 'src/contracts/architecture-model.ts', 'src/contracts/architecture-review.ts',
+]);
 const bundledReact = Object.keys(client.metafile.inputs).filter(input => /(^|\/)node_modules\/react(-dom)?\//.test(input.replaceAll('\\', '/')));
 if (bundledReact.length) throw new Error(`Use DSH's shared React runtime: ${bundledReact.join(', ')}`);
 const hostInputs = Object.keys(client.metafile.inputs).filter(input => {

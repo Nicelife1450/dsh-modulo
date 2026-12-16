@@ -79,7 +79,7 @@ test('registers a read-only conversation tab and restores the last directory for
     const [entry, component] = register.mock.calls[0]!;
     expect(entry).toMatchObject({ name: 'conversation.view', id: 'modulo', label: 'modulo' });
     expect(entry.inject).toBeUndefined();
-    expect(ctx.typert.remotes.list().map(item => item.method)).toEqual(['getArchitecture', 'watchArchitecture']);
+    expect(ctx.typert.remotes.list().map(item => item.method)).toEqual(['getArchitecture', 'watchArchitecture', 'reviewArchitecture']);
     const view = component({ sessionId: 'tools' }).props;
     view.sourceNavigation.open('src/folder #1/index.ts');
     const otherView = component({ sessionId: 'other' }).props;

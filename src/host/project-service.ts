@@ -1,25 +1,32 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { ArchitectureStore, projectArchitecturePath } from '../persistence/architecture-store.ts';
 import { authoredArchitectureGraphSchema, projectArchitectureSchema } from '../contracts/architecture-model.ts';
 import type { AuthoredArchitectureGraph, SessionArchitecture } from '../contracts/architecture-model.ts';
-import type { ArchitectureRequest } from '../contracts/architecture-protocol.ts';
-import { verifyArchitectureSources } from './architecture-sources.ts';
-import { ProjectValidationError } from './project-errors.ts';
+import type { ArchitectureRequest, ArchitectureReview } from '../contracts/architecture-protocol.ts';
+import { reviewArchitectureSources, verifyArchitectureSources } from './architecture-sources.ts';
+import { ProjectAccessError, ProjectValidationError } from './project-errors.ts';
 import { SessionAccess } from './session-access.ts';
+
+// These fields are private to the project file, including for legacy records.
+const storedRecord = projectArchitectureSchema.extend({
+  fingerprints: z.array(z.strictObject({ path: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/u) })).optional(),
+});
 
 function parseRecord(text: string) {
   try {
-    return projectArchitectureSchema.parse(JSON.parse(text));
+    return storedRecord.parse(JSON.parse(text));
   } catch (error) {
     throw new Error(`Invalid architecture graph in ${projectArchitecturePath}.`, { cause: error });
   }
 }
 
 function sessionArchitecture(sessionId: string, text: string | undefined): SessionArchitecture {
-  return text === undefined ? { sessionId, revision: 0, graph: null } : { sessionId, ...parseRecord(text) };
+  if (text === undefined) return { sessionId, revision: 0, graph: null };
+  const { revision, graph } = parseRecord(text);
+  return { sessionId, revision, graph };
 }
 
 /** Shared project use cases for Agent tools and the browser Remote service. */
@@ -44,9 +51,10 @@ export class ProjectService {
   private async commitValidatedGraph(
     policy: NonNullable<Parameters<Context['fs']['writeText']>[4]>, graph: AuthoredArchitectureGraph, signal: AbortSignal,
   ) {
+    const fingerprints = await verifyArchitectureSources(this.ctx.fs, policy.workspaceRoot, graph, signal);
     return this.store.update(policy, text => {
       const previous = text === undefined ? undefined : parseRecord(text);
-      const record = projectArchitectureSchema.parse({ revision: (previous?.revision ?? 0) + 1, graph });
+      const record = storedRecord.parse({ revision: (previous?.revision ?? 0) + 1, graph, fingerprints });
       return { text: `${JSON.stringify(record, null, 2)}\n`, result: record };
     }, signal);
   }
@@ -54,6 +62,19 @@ export class ProjectService {
   async getForAgent(execution: ToolRunContext): Promise<SessionArchitecture> {
     const { sessionId, resolvePolicy } = this.access.authorizeAgent(execution);
     return this.read(resolvePolicy().workspaceRoot, sessionId, execution.signal);
+  }
+
+  private async review(workspace: string, sessionId: string, signal: AbortSignal): Promise<ArchitectureReview> {
+    const text = await this.store.read(workspace, signal);
+    if (text === undefined) return { sessionId, revision: 0, files: [], staleEvidence: [] };
+    const { graph, revision, fingerprints } = parseRecord(text);
+    const result = await reviewArchitectureSources(this.ctx.fs, workspace, graph, fingerprints, signal);
+    return { sessionId, revision, ...result };
+  }
+
+  async reviewForAgent(execution: ToolRunContext) {
+    const { sessionId, resolvePolicy } = this.access.authorizeAgent(execution);
+    return this.review(resolvePolicy().workspaceRoot, sessionId, execution.signal);
   }
 
   async saveForAgent(input: unknown, execution: ToolRunContext) {
@@ -70,7 +91,6 @@ export class ProjectService {
       }));
     }
     const policy = resolvePolicy();
-    await verifyArchitectureSources(this.ctx.fs, policy.workspaceRoot, graph, execution.signal);
     const saved = await this.commitValidatedGraph(policy, graph, execution.signal);
     return { revision: saved.revision, moduleCount: saved.graph.modules.length, dependencyCount: saved.graph.dependencies.length };
   }
@@ -78,6 +98,17 @@ export class ProjectService {
   async getForBrowser(request: ArchitectureRequest, invocation: RemoteInvocation | undefined): Promise<SessionArchitecture> {
     const workspace = await this.access.browserWorkspace(request.sessionId, invocation);
     return this.read(workspace, request.sessionId, invocation?.signal);
+  }
+
+  async reviewForBrowser({ sessionId }: ArchitectureRequest, invocation: RemoteInvocation | undefined) {
+    if (!invocation) throw new ProjectAccessError();
+    const signal = AbortSignal.any([invocation.signal, invocation.peer.signal]);
+    const currentWorkspace = await this.access.followBrowserWorkspace(sessionId, invocation, signal);
+    const workspace = currentWorkspace();
+    const result = await this.review(workspace, sessionId, signal);
+    signal.throwIfAborted();
+    if (currentWorkspace() !== workspace) throw new ProjectAccessError();
+    return result;
   }
 
   async *watchForBrowser(
