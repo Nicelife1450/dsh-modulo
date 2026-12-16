@@ -207,7 +207,8 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
     }
   }, [ready, scale, full.graph, viewportSize]);
 
-  const reviewBar = review && onRecheck && <SourceReview state={review} labels={labels} navigation={sourceNavigation} onRecheck={onRecheck} />;
+  const reviewBar = review && onRecheck && <SourceReview state={review} graph={savedGraph} labels={labels}
+    navigation={sourceNavigation} onRecheck={onRecheck} />;
   if (!graph.modules.length) return <div className="modulo-session-graph">
     <style>{`${styles}\n${reviewStyles}`}</style>
     <div className="modulo-uml-frame">{reviewBar}<p className="modulo-layout-status">{labels.noModules}</p></div>

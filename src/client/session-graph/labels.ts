@@ -15,6 +15,10 @@ export const en = {
   unreadable: 'Could not read this file', added: 'New', unmapped: 'Not mapped', skipped: 'Scan incomplete',
   staleEvidence: 'Check evidence', revision: 'Revision', showMore: 'Show more',
   noEvidence: 'No excerpt saved', unverified: 'Location unverified', alias: 'Referenced as',
+  changes: 'Graph changes', nodes: 'Nodes', relationships: 'Relationships', removed: 'Removed',
+  noComparison: 'No previous graph to compare. The next save will show changes here.',
+  noChanges: 'No nodes or relationships changed.', name: 'Name', responsibility: 'Responsibility',
+  members: 'Members', declarations: 'Declarations', uml: 'UML',
   reviewHint: 'To update the diagram, ask for an incremental update in chat with /modulo-architecture.',
 };
 
@@ -35,5 +39,9 @@ export const zh: SessionGraphLabels = {
   unreadable: '无法读取文件', added: '新增', unmapped: '尚未入图', skipped: '未完成扫描',
   staleEvidence: '证据待复核', revision: '修订号', showMore: '显示更多',
   noEvidence: '未记录摘录', unverified: '位置未核实', alias: '引用名',
+  changes: '架构差异', nodes: '节点', relationships: '关系', removed: '已移除',
+  noComparison: '暂无上一版架构图可供对比。下次保存后可在这里查看变化。',
+  noChanges: '节点和关系均无变化。', name: '名称', responsibility: '职责',
+  members: '成员', declarations: '声明', uml: 'UML',
   reviewHint: '如需更新，可在对话中发送 /modulo-architecture 增量更新。',
 };

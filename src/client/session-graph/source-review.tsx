@@ -1,7 +1,8 @@
-import { useId, useState } from 'react';
-import type { ArchitectureReview, FileState } from '../../contracts/architecture-protocol.ts';
+import { useId, useMemo, useState } from 'react';
+import type { ArchitectureGraph, ArchitectureReview, FileState } from '../../contracts/architecture-protocol.ts';
 import type { SourceNavigation } from '../source-navigation.ts';
 import type { SessionGraphLabels } from './labels.ts';
+import { ArchitectureChanges } from './architecture-changes.tsx';
 
 export type ReviewState = ArchitectureReview | 'checking' | 'failed';
 type Category = FileState['status'] | 'added' | 'unmapped' | 'skipped';
@@ -38,27 +39,29 @@ function FileGroup({ group: { category, rows }, labels, onOpen }: {
   </section>;
 }
 
-export function SourceReview({ state, labels, navigation, onRecheck }: {
+export function SourceReview({ state, labels, navigation, onRecheck, graph }: {
   state: ReviewState; labels: SessionGraphLabels; navigation: SourceNavigation; onRecheck: () => void;
+  graph: ArchitectureGraph;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const [failedPath, setFailedPath] = useState<string>();
+  const [open, setOpen] = useState<'sources' | 'changes'>();
+  const [failure, setFailure] = useState<{ path: string; state: ReviewState }>();
   const review = typeof state === 'object' ? state : undefined;
-  const groups = review ? groupSources(review) : [];
+  const groups = useMemo(() => review ? groupSources(review) : [], [review]);
   const issues = groups.filter(group => group.category !== 'unchanged');
+  const changeCount = review?.diff && review.diff.nodes.length + review.diff.edges.length;
   function openFile(path: string) {
     try {
       navigation.open(path);
-      setFailedPath(undefined);
-    } catch { setFailedPath(path); }
+      setFailure(undefined);
+    } catch { setFailure({ path, state }); }
   }
 
   return <div className="modulo-review">
     <div className="modulo-review-bar">
       <div className="modulo-review-status" aria-live="polite">
-        {review ? <button type="button" className="modulo-review-trigger" aria-expanded={open} aria-controls={id}
-          onClick={() => setOpen(!open)}>
+        {review ? <button type="button" className="modulo-review-trigger" aria-expanded={open === 'sources'} aria-controls={id}
+          onClick={() => setOpen(open === 'sources' ? undefined : 'sources')}>
           <strong>{labels.sources}</strong>
           {(issues.length ? issues : groups).map(({ category, rows }) =>
             <span key={category} data-state={category}>{labels[category]} <b>{rows.length}</b></span>)}
@@ -66,6 +69,10 @@ export function SourceReview({ state, labels, navigation, onRecheck }: {
         </button> : state === 'checking' ? <span className="modulo-checking"><progress aria-label={labels.checking} />{labels.checking}</span>
           : <span role="alert">{labels.checkFailed}</span>}
       </div>
+      {review && <button type="button" className="modulo-review-trigger modulo-changes-trigger" aria-controls={id}
+        aria-expanded={open === 'changes'} onClick={() => setOpen(open === 'changes' ? undefined : 'changes')}>
+        <strong>{labels.changes}</strong>{changeCount !== undefined && <b>{changeCount}</b>}
+      </button>}
       <button type="button" className="modulo-recheck" aria-label={labels.recheck} title={labels.recheck}
         disabled={state === 'checking'} onClick={onRecheck}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
@@ -73,11 +80,30 @@ export function SourceReview({ state, labels, navigation, onRecheck }: {
       </button>
     </div>
     <div id={id} className="modulo-review-body" hidden={!open || !review}>
-      {open && review && <>
+      {open === 'changes' && review && <ArchitectureChanges labels={labels} review={review} />}
+      {open === 'sources' && review && <>
         <p>{labels.revision} {review.revision} · {labels.reviewHint}</p>
-        {failedPath && <p role="alert">{labels.openSourceFailed} <code>{failedPath}</code></p>}
+        {failure?.state === state && <p role="alert">{labels.openSourceFailed} <code>{failure.path}</code></p>}
+        {review.staleEvidence.length > 0 && <StaleEvidence graph={graph} indices={review.staleEvidence} labels={labels} />}
         {groups.map(group => <FileGroup key={group.category} group={group} labels={labels} onOpen={openFile} />)}
       </>}
     </div>
   </div>;
+}
+
+function StaleEvidence({ graph, indices, labels }: {
+  graph: ArchitectureGraph; indices: number[]; labels: SessionGraphLabels;
+}) {
+  const [limit, setLimit] = useState(40);
+  return <section className="modulo-file-group">
+    <h4 data-state="modified">{labels.staleEvidence} <span>{indices.length}</span></h4>
+    <ul>{indices.slice(0, limit).map(index => {
+      const edge = graph.dependencies[index];
+      if (!edge) return null;
+      return <li key={index}><code>{edge.from} → {edge.to}</code>
+        <span>{[labels[edge.kind ?? 'dependency'], edge.fromDeclaration, edge.member, edge.toDeclaration].filter(Boolean).join(' · ')}</span>
+      </li>;
+    })}</ul>
+    {limit < indices.length && <button type="button" className="modulo-path-button" onClick={() => setLimit(limit + 40)}>{labels.showMore}</button>}
+  </section>;
 }
