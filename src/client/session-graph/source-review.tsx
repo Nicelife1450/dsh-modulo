@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ArchitectureGraph, ArchitectureReview, FileState } from '../../contracts/architecture-protocol.ts';
 import type { SourceNavigation } from '../source-navigation.ts';
-import type { SessionGraphLabels } from './labels.ts';
+import { relationshipLabel, type SessionGraphLabels } from './labels.ts';
 import { ArchitectureChanges } from './architecture-changes.tsx';
 
 export type ReviewState = ArchitectureReview | 'checking' | 'failed';
@@ -102,7 +102,7 @@ function StaleEvidence({ graph, indices, labels }: {
       const edge = graph.dependencies[index];
       if (!edge) return null;
       return <li key={index}><code>{edge.from} → {edge.to}</code>
-        <span>{[labels[edge.kind ?? 'dependency'], edge.fromDeclaration, edge.member, edge.toDeclaration].filter(Boolean).join(' · ')}</span>
+        <span>{relationshipLabel(edge, labels)}</span>
       </li>;
     })}</ul>
     {limit < indices.length && <button type="button" className="modulo-path-button" onClick={() => setLimit(limit + 40)}>{labels.showMore}</button>}

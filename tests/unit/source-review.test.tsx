@@ -29,7 +29,10 @@ function walk(node: ReactNode): (Element | string)[] {
   if (typeof element.type === 'function') return walk((element.type as (props: unknown) => ReactNode)(element.props));
   return [element, ...walk(element.props.children)];
 }
-const graph = { modules: [], dependencies: [{ from: 'client', to: 'store' }] };
+const graph = { modules: [], dependencies: [
+  { from: 'client', to: 'store', fromDeclaration: 'Service' },
+  { from: 'client', to: 'store', toDeclaration: 'Service' },
+] };
 const navigation = { address: (path: string) => path, open: vi.fn() };
 const onRecheck = vi.fn();
 const review: ArchitectureReview = {
@@ -103,6 +106,13 @@ test('distinguishes the first revision from no structural changes and localizes 
     'client → store', 'store → cache', 'Store.cache → Cache', zh.association]) expect(changed.text).toContain(value);
   expect(changed.find(zh.changes)?.props['aria-expanded']).toBe(true);
   expect(changed.find(zh.sources)?.props['aria-expanded']).toBe(false);
+});
+
+test('preserves declaration direction for parallel dependencies with stale evidence', () => {
+  render(review, zh).click(zh.sources);
+  const { text } = render({ ...review, staleEvidence: [0, 1] }, zh);
+  expect(text).toContain('依赖 · Service → store');
+  expect(text).toContain('依赖 · client → Service');
 });
 
 test('distinguishes a declaration moving from the source to the target of a dependency', () => {

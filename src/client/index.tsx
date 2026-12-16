@@ -84,8 +84,8 @@ function ArchitectureTab({ sessionId, t, remote, sourceNavigation, initialDirect
     if (view?.graph) return requestReview(remote, view, result => setReview({ view, check, result }));
   }, [remote, view, check]);
 
-  // SessionGraph normally discards stale paths, but it unmounts for an empty
-  // project. Only a received snapshot can invalidate a remembered directory.
+  // Only a received snapshot can invalidate a remembered directory. A missing
+  // graph and a saved graph without files both reset navigation to the root.
   useEffect(() => {
     if (view && !graph?.modules.length && directory !== undefined) changeDirectory(undefined);
   }, [view, graph, directory, changeDirectory]);

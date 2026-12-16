@@ -1,19 +1,11 @@
 import { useState } from 'react';
 import type { ArchitectureDiff, ArchitectureReview } from '../../contracts/architecture-protocol.ts';
-import type { SessionGraphLabels } from './labels.ts';
+import { relationshipLabel, type SessionGraphLabels } from './labels.ts';
 
 type Node = ArchitectureDiff['nodes'][number];
-type Relationship = ArchitectureDiff['edges'][number];
 
 function nodeLabel(node: Node['before']) {
   return node && [node.name, ...node.paths].join(' · ');
-}
-
-function edgeLabel(edge: Relationship['before'], labels: SessionGraphLabels, from: string, to: string) {
-  if (!edge) return;
-  if (!edge.fromDeclaration && !edge.toDeclaration && !edge.member) return labels[edge.kind];
-  const owner = [edge.fromDeclaration ?? from, edge.member].filter(Boolean).join('.');
-  return `${labels[edge.kind]} · ${owner} → ${edge.toDeclaration ?? to}`;
 }
 
 function comparison(before?: string, after?: string) {
@@ -42,7 +34,8 @@ export function ArchitectureChanges({ review: { revision, diff }, labels }: {
       <ul>{edges.slice(0, limit).map(({ change, from, to, before, after }, index) => <li key={index}>
         <span data-state={change}>{labels[change]}</span>
         <div><code>{from} → {to}</code>
-          <small>{comparison(edgeLabel(before, labels, from, to), edgeLabel(after, labels, from, to))}</small></div>
+          <small>{comparison(before && relationshipLabel({ from, to, ...before }, labels),
+            after && relationshipLabel({ from, to, ...after }, labels))}</small></div>
       </li>)}</ul>
     </section>}
     {limit < Math.max(nodes.length, edges.length) && <button type="button" className="modulo-path-button"

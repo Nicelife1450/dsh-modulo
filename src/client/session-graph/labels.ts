@@ -1,3 +1,5 @@
+import type { ArchitectureGraph } from '../../contracts/architecture-protocol.ts';
+
 export const en = {
   title: 'Project architecture', loading: 'Loading architecture…', reconnecting: 'Reconnecting to the architecture view…',
   readFailed: 'Could not load the architecture.', retry: 'Retry', empty: 'Send /modulo-architecture in this chat to draw the diagram.',
@@ -23,6 +25,14 @@ export const en = {
 };
 
 export type SessionGraphLabels = Readonly<typeof en>;
+
+// A dependency can name just one declaration. Keep its side of the arrow visible.
+export function relationshipLabel(edge: ArchitectureGraph['dependencies'][number], labels: SessionGraphLabels) {
+  const { from, to, kind = 'dependency', fromDeclaration, toDeclaration, member } = edge;
+  if (!fromDeclaration && !toDeclaration && !member) return labels[kind];
+  const owner = [fromDeclaration ?? from, member].filter(Boolean).join('.');
+  return `${labels[kind]} · ${owner} → ${toDeclaration ?? to}`;
+}
 
 export const zh: SessionGraphLabels = {
   title: '项目架构', loading: '正在加载架构图…', reconnecting: '正在重新连接架构图…',
