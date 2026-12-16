@@ -9,10 +9,11 @@ function nodeLabel(node: Node['before']) {
   return node && [node.name, ...node.paths].join(' · ');
 }
 
-function edgeLabel(edge: Relationship['before'], labels: SessionGraphLabels) {
+function edgeLabel(edge: Relationship['before'], labels: SessionGraphLabels, from: string, to: string) {
   if (!edge) return;
-  const owner = [edge.fromDeclaration, edge.member].filter(Boolean).join('.');
-  return [labels[edge.kind], [owner, edge.toDeclaration].filter(Boolean).join(' → ')].filter(Boolean).join(' · ');
+  if (!edge.fromDeclaration && !edge.toDeclaration && !edge.member) return labels[edge.kind];
+  const owner = [edge.fromDeclaration ?? from, edge.member].filter(Boolean).join('.');
+  return `${labels[edge.kind]} · ${owner} → ${edge.toDeclaration ?? to}`;
 }
 
 function comparison(before?: string, after?: string) {
@@ -40,7 +41,8 @@ export function ArchitectureChanges({ review: { revision, diff }, labels }: {
       <h4>{labels.relationships} <span>{edges.length}</span></h4>
       <ul>{edges.slice(0, limit).map(({ change, from, to, before, after }, index) => <li key={index}>
         <span data-state={change}>{labels[change]}</span>
-        <div><code>{from} → {to}</code><small>{comparison(edgeLabel(before, labels), edgeLabel(after, labels))}</small></div>
+        <div><code>{from} → {to}</code>
+          <small>{comparison(edgeLabel(before, labels, from, to), edgeLabel(after, labels, from, to))}</small></div>
       </li>)}</ul>
     </section>}
     {limit < Math.max(nodes.length, edges.length) && <button type="button" className="modulo-path-button"

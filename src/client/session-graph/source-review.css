@@ -78,7 +78,7 @@
 .modulo-state-mark[data-state='modified'] { font-size: 16px; }
 .modulo-uml-node-header:has(.modulo-state-mark) { padding-inline-end: 28px; }
 .modulo-review-body {
-  max-block-size: clamp(7rem, 30vh, 20rem);
+  max-block-size: clamp(6rem, min(30vh, var(--modulo-room) * .32), 18rem);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;

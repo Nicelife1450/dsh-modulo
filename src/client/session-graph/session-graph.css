@@ -27,7 +27,10 @@
 .modulo-uml-frame {
   display: flex;
   flex-direction: column;
-  max-block-size: max(12rem, var(--modulo-room));
+  max-block-size: max(18rem, var(--modulo-room));
+  /* A tall composer can leave less room than the wrapped controls and legend. */
+  overflow: auto;
+  scrollbar-width: thin;
   box-shadow: 0 2px 8px var(--modulo-hover);
 }
 .modulo-uml-tools, .modulo-uml-zoom { display: flex; align-items: center; min-width: 0; }
@@ -115,7 +118,7 @@
   position: relative;
   display: flex;
   flex: 1 1 auto;
-  min-block-size: 0;
+  min-block-size: 9rem;
   overflow: auto;
   overflow-anchor: none;
   scrollbar-width: none;
@@ -310,7 +313,7 @@
   color: var(--modulo-muted);
   font-size: 12px;
 }
-.modulo-uml-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.modulo-uml-legend li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 
 .modulo-uml-details { display: grid; gap: 12px; padding: 14px 16px; overflow-wrap: anywhere; }
 .modulo-uml-details :is(h3, h4, p, dl, dd, ul) { margin: 0; }

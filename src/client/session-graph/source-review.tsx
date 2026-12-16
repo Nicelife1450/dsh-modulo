@@ -79,7 +79,8 @@ export function SourceReview({ state, labels, navigation, onRecheck, graph }: {
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6v5h-5M20 11a8 8 0 1 0-1.6 6" /></svg>
       </button>
     </div>
-    <div id={id} className="modulo-review-body" hidden={!open || !review}>
+    <div id={id} key={open} className="modulo-review-body" role="region" aria-label={open && labels[open]}
+      tabIndex={0} hidden={!open || !review}>
       {open === 'changes' && review && <ArchitectureChanges labels={labels} review={review} />}
       {open === 'sources' && review && <>
         <p>{labels.revision} {review.revision} · {labels.reviewHint}</p>

@@ -63,6 +63,8 @@ export function useArchitectureLayout(scope: LayoutScope, full: LayoutScope, hid
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
   }, [scope, full, hidden]);
-  if (state && state.scope.directory === scope.directory) return state;
+  // Only the two projections of this snapshot can share animation frames. A
+  // replacement graph can have the very same directory, IDs and revision.
+  if (state && (state.scope === full || state.scope === hidden)) return state;
   return { scope, layout: undefined };
 }

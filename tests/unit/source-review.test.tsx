@@ -19,6 +19,7 @@ vi.mock('react', async importOriginal => ({
 
 type Element = ReactElement<{
   children?: ReactNode; onClick?(): void; disabled?: boolean; 'aria-label'?: string; 'aria-expanded'?: boolean;
+  tabIndex?: number; role?: string;
 }>;
 function walk(node: ReactNode): (Element | string)[] {
   if (Array.isArray(node)) return node.flatMap(walk);
@@ -49,7 +50,8 @@ function render(state: ReviewState, labels = en) {
     if (!action) throw new Error(`Button not found: ${name}`);
     action();
   };
-  return { text: tree.filter(item => typeof item === 'string').join(''), find, click };
+  const region = tree.find((item): item is Element => typeof item !== 'string' && item.props.role === 'region');
+  return { text: tree.filter(item => typeof item === 'string').join(''), find, click, region };
 }
 
 beforeEach(() => { hooks.values.clear(); vi.clearAllMocks(); });
@@ -65,6 +67,7 @@ test('keeps checking nonblocking, exposes a retry and only lists paths after exp
   initial.click(en.sources);
   const expanded = render(review);
   expect(expanded.find(en.sources)?.props['aria-expanded']).toBe(true);
+  expect(expanded.region?.props).toMatchObject({ tabIndex: 0, 'aria-label': en.sources });
   expect(expanded.text).toContain('client → store');
   expect(expanded.text).toContain(en.unreadable);
   for (const path of ['src/gone.ts', 'src/hidden', 'src/unknown.ts']) {
@@ -78,6 +81,8 @@ test('keeps checking nonblocking, exposes a retry and only lists paths after exp
   expect(navigation.open).toHaveBeenLastCalledWith('src/existing.ts');
   expect(render(review).text).not.toContain(en.openSourceFailed);
   render(review).click(en.changes);
+  expect(render(review).region?.key).not.toBe(expanded.region?.key);
+  expect(render(review).region?.props).toMatchObject({ tabIndex: 0, 'aria-label': en.changes });
   expect(render(review).text).toContain(en.noComparison);
   expect(render(review).text).not.toContain('src/gone.ts');
 });
@@ -98,6 +103,15 @@ test('distinguishes the first revision from no structural changes and localizes 
     'client → store', 'store → cache', 'Store.cache → Cache', zh.association]) expect(changed.text).toContain(value);
   expect(changed.find(zh.changes)?.props['aria-expanded']).toBe(true);
   expect(changed.find(zh.sources)?.props['aria-expanded']).toBe(false);
+});
+
+test('distinguishes a declaration moving from the source to the target of a dependency', () => {
+  render(review).click(en.changes);
+  const { text } = render({ ...review, diff: { fromRevision: 2, nodes: [], edges: [{ from: 'client', to: 'store',
+    change: 'modified', before: { kind: 'dependency', fromDeclaration: 'Service' },
+    after: { kind: 'dependency', toDeclaration: 'Service' } }] } });
+  expect(text).toContain('Service → store');
+  expect(text).toContain('client → Service');
 });
 
 test('bounds long lists and keeps every file and graph change reachable', () => {
