@@ -14,6 +14,7 @@ export const en = {
   unchanged: 'Unchanged', modified: 'Modified', missing: 'Missing', unknown: 'Unknown', noBaseline: 'No saved fingerprint',
   unreadable: 'Could not read this file', added: 'New', unmapped: 'Not mapped', skipped: 'Scan incomplete',
   staleEvidence: 'Check evidence', revision: 'Revision', showMore: 'Show more',
+  noEvidence: 'No excerpt saved', unverified: 'Location unverified', alias: 'Referenced as',
   reviewHint: 'To update the diagram, ask for an incremental update in chat with /modulo-architecture.',
 };
 
@@ -33,5 +34,6 @@ export const zh: SessionGraphLabels = {
   unchanged: '未变化', modified: '已修改', missing: '已失效', unknown: '未知', noBaseline: '缺少上次保存的指纹',
   unreadable: '无法读取文件', added: '新增', unmapped: '尚未入图', skipped: '未完成扫描',
   staleEvidence: '证据待复核', revision: '修订号', showMore: '显示更多',
+  noEvidence: '未记录摘录', unverified: '位置未核实', alias: '引用名',
   reviewHint: '如需更新，可在对话中发送 /modulo-architecture 增量更新。',
 };

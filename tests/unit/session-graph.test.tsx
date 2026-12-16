@@ -117,7 +117,12 @@ function region(node: ReactNode, label: string): Element {
 function strings(node: ReactNode): string[] {
   if (Array.isArray(node)) return node.flatMap(strings);
   if (typeof node === 'string') return [node];
-  if (node !== null && typeof node === 'object' && 'props' in node) return strings(children(node));
+  if (node !== null && typeof node === 'object' && 'props' in node) {
+    // Match the initial, collapsed view. Evidence tests inspect each citation separately.
+    const content = children(node);
+    if (node.type === 'details' && Array.isArray(content)) return strings(content[0]);
+    return strings(content);
+  }
   return [];
 }
 
@@ -336,7 +341,8 @@ test('opens detail links and double-clicked nodes through the session sidebar', 
   const node = (name: string) => nodes.find(item => item.props['aria-label'] === name);
   const details = region(rendered, labels.details);
   expect(strings(details)).toContain('src');
-  const links = elements(details).filter(item => item.type === 'a');
+  const pathField = elements(details).find(item => item.type === 'div' && strings(item)[0] === labels.sourcePaths);
+  const links = elements(pathField).filter(item => item.type === 'a');
   expect(links.map(item => item.props.href)).toEqual([
     'dsh-resource://file/session/shop/src/%E8%AE%A2%E5%8D%95%20%231.ts',
     'dsh-resource://file/session/shop/src/other.ts',
@@ -367,6 +373,46 @@ test('shows a source navigation failure only on the affected node and clears it 
   visit();
   expect(open).toHaveBeenCalledTimes(2);
   expect(strings(details())).not.toContain(labels.openSourceFailed);
+});
+
+test('links incoming evidence to its original file and verified line even across package rollups', () => {
+  const input: ArchitectureGraph = {
+    sourceRoot: 'src', modules: graph.modules.slice(0, 2).map(module => ({ ...module, sourcePaths: [`src/${module.id}/index.ts`] })),
+    dependencies: [
+      { from: 'payments', to: 'orders' },
+      { from: 'orders', to: 'payments', kind: 'association', fromDeclaration: 'Order', toDeclaration: 'Payment', member: 'pay',
+        evidence: { line: 8, text: 'pay: Service', targetReference: 'Service' } },
+      { from: 'orders', to: 'payments', evidence: { line: 9, text: 'import Payment' } },
+    ],
+  };
+  const open = vi.fn();
+  const review = { sessionId: 'shop', revision: 2, staleEvidence: [2], files: input.modules.map(module => ({
+    path: module.sourcePaths[0]!, status: 'modified' as const,
+  })) };
+  const citations = (result: ReviewState) => elements(region(renderGraph(input, open, undefined, result), labels.details))
+    .filter(item => item.props.className === 'modulo-citation');
+  for (const directory of [undefined, 'src/payments']) {
+    hooks.directory = directory;
+    hooks.selected = directory ? 'payments' : 'package:src/payments';
+    const [uncited, verified, stale] = citations(review);
+    expect(strings(verified)).toEqual(expect.arrayContaining(['Order', '.pay', 'Payment', 'pay: Service', 'Service', 'src/orders/index.ts:8']));
+    expect(strings(stale)).toEqual(expect.arrayContaining(['src/orders/index.ts', 'import Payment', labels.staleEvidence]));
+    expect(strings(uncited)).toContain(labels.noEvidence);
+    open.mockClear();
+    for (const entry of [verified, stale, uncited]) {
+      elements(entry).find(item => item.type === 'a')!.props.onClick?.({ preventDefault: vi.fn() });
+    }
+    expect(open.mock.calls).toEqual([
+      ['shop', 'dsh-resource://file/session/shop/src/orders/index.ts', { destination: 'sidebar', params: { line: 8 } }],
+      ['shop', 'dsh-resource://file/session/shop/src/orders/index.ts', { destination: 'sidebar' }],
+      ['shop', 'dsh-resource://file/session/shop/src/payments/index.ts', { destination: 'sidebar' }],
+    ]);
+    for (const pending of ['checking', 'failed'] as const) {
+      const entry = citations(pending)[1];
+      expect(strings(entry)).toContain(labels.unverified);
+      expect(strings(entry)).not.toContain('src/orders/index.ts:8');
+    }
+  }
 });
 
 test('opens nested packages, distinguishes external files, and returns through breadcrumbs', () => {

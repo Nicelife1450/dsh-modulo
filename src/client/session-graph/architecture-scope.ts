@@ -32,8 +32,9 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
   graph = { ...graph, modules: graph.modules.filter(module => connected.has(module.id)) };
   const packages = new Map<string, string>();
   const external = new Set<string>();
+  const aggregates = new Map<Dependency, Dependency[]>();
   const root = graph.sourceRoot;
-  if (root === undefined) return { graph, directory: undefined, packages, external, hasExternal: false };
+  if (root === undefined) return { graph, directory: undefined, packages, external, aggregates, hasExternal: false };
 
   const requested = requestedDirectory !== undefined && relativeTo(requestedDirectory, root) !== undefined &&
     graph.modules.some(module => relativeTo(module.sourcePaths[0]!, requestedDirectory) !== undefined);
@@ -62,7 +63,7 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
   }
 
   const dependencies: Dependency[] = [];
-  const packagePairs = new Set<string>();
+  const packagePairs = new Map<string, Dependency>();
   function exposeExternal(id: string): string | undefined {
     const file = files.get(id);
     if (file === undefined) return undefined;
@@ -84,13 +85,17 @@ export function projectArchitecture(graph: ArchitectureGraph, requestedDirectory
       continue;
     }
     const pair = JSON.stringify([from, to]);
-    if (!packagePairs.has(pair)) {
-      packagePairs.add(pair);
-      dependencies.push({ from, to });
+    const aggregate = packagePairs.get(pair);
+    if (aggregate) aggregates.get(aggregate)!.push(edge);
+    else {
+      const projected = { from, to };
+      packagePairs.set(pair, projected);
+      aggregates.set(projected, [edge]);
+      dependencies.push(projected);
     }
   }
 
-  const scope = { graph: { modules: [...visible.values()], dependencies }, directory, packages, external, hasExternal: external.size > 0 };
+  const scope = { graph: { modules: [...visible.values()], dependencies }, directory, packages, external, aggregates, hasExternal: external.size > 0 };
   return hideExternal ? withoutExternal(scope) : scope;
 }
 

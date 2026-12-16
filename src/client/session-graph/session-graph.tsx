@@ -75,6 +75,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   // Use all saved paths here, before projecting a directory or hiding external nodes.
   const files = useMemo(() => new Map(typeof review === 'object' ? review.files.map(file => [file.path, file]) : []), [review]);
+  const sources = useMemo(() => new Map(savedGraph.modules.map(module => [module.id, module.sourcePaths])), [savedGraph]);
+  const stale = useMemo(() => typeof review === 'object'
+    ? new Set(review.staleEvidence.map(index => savedGraph.dependencies[index]!)) : undefined, [review, savedGraph]);
   type Interaction = {
     zoom?: number;
     hideExternal?: boolean;
@@ -266,9 +269,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       ...(selectedOutside ? { selectedId: undefined, failedSource: undefined } : {}) });
   }
 
-  function showSource(moduleId: string, path: string): void {
+  function showSource(moduleId: string, path: string, line?: number): void {
     try {
-      sourceNavigation.open(path);
+      sourceNavigation.open(path, line);
       setFailedSource(undefined);
     } catch {
       setFailedSource({ moduleId, path });
@@ -414,8 +417,9 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       </ul>}
     </div>
     {selected && <GraphDetails id={detailId} selected={selected} dependencies={graph.dependencies} names={names} labels={labels} files={files}
+      sources={sources} stale={stale} aggregates={full.aggregates}
       icon={<Icon name={selectedPackage ? 'package' : 'file'} />} isPackage={selectedPackage} external={selectedOutside}
       failedPath={failedSource?.moduleId === selected.id ? failedSource.path : undefined}
-      sourceAddress={sourceNavigation.address} onOpenSource={path => showSource(selected.id, path)} />}
+      sourceAddress={sourceNavigation.address} onOpenSource={(path, line) => showSource(selected.id, path, line)} />}
   </div>;
 }
