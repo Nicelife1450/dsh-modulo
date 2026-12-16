@@ -12,7 +12,7 @@ import { mergeArchitecture, mergeFingerprints } from './architecture-update.ts';
 import { compareArchitecture } from './architecture-diff.ts';
 import { ProjectAccessError, ProjectValidationError } from './project-errors.ts';
 import { SessionAccess } from './session-access.ts';
-import { discoverSources } from './source-discovery.ts';
+import { classifySources, discoverSources, recordReviewedPaths } from './source-discovery.ts';
 
 // Publish only the structural comparison and derived file states through the review endpoint.
 const storedRecord = projectArchitectureSchema.extend({
@@ -80,8 +80,8 @@ export class ProjectService {
         ? validateGraph(() => mergeArchitecture(previous.graph, submitted, removeIds)) : submitted;
       const verified = await verifyArchitectureSources(this.ctx.fs, policy.workspaceRoot, graph, signal);
       const fingerprints = removeIds ? mergeFingerprints(previous?.fingerprints, verified, reviewed) : verified;
-      // An incremental review cannot establish when unrelated, unmapped files appeared.
-      const inventory = removeIds ? previous?.inventory : await discoverSources(this.ctx.fs, policy.workspaceRoot, graph.sourceRoot, signal);
+      const inventory = removeIds ? recordReviewedPaths(previous?.inventory, reviewed)
+        : await discoverSources(this.ctx.fs, policy.workspaceRoot, graph.sourceRoot, signal);
       const revision = (previous?.revision ?? 0) + 1;
       const diff = previous && compareArchitecture(previous.graph, graph, previous.revision);
       const record = storedRecord.parse({ revision, graph, fingerprints, inventory, diff });
@@ -101,17 +101,10 @@ export class ProjectService {
     const { graph, revision, fingerprints, inventory, diff } = parseRecord(text);
     const result = await reviewArchitectureSources(this.ctx.fs, workspace, graph, fingerprints, signal);
     if (!graph.sourceRoot) return { sessionId, revision, ...result };
-    const { paths, skipped } = await discoverSources(this.ctx.fs, workspace, graph.sourceRoot, signal);
+    const current = await discoverSources(this.ctx.fs, workspace, graph.sourceRoot, signal);
     const mapped = new Set(result.files.map(file => file.path));
-    const known = new Set(inventory?.paths);
-    const added: string[] = [], unmapped: string[] = [];
-    for (const path of paths) {
-      if (mapped.has(path)) continue;
-      // Without a complete previous listing we can't claim a file is new.
-      const uncertain = !inventory || inventory.skipped.some(dir => dir === '.' || path.startsWith(`${dir}/`));
-      (uncertain || known.has(path) ? unmapped : added).push(path);
-    }
-    return { sessionId, revision, ...result, discovery: { added, unmapped, skipped }, ...(diff && { diff }) };
+    const discovery = classifySources(current, inventory, mapped);
+    return { sessionId, revision, ...result, discovery, ...(diff && { diff }) };
   }
 
   async reviewForAgent(execution: ToolRunContext) {

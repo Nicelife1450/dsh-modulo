@@ -246,6 +246,21 @@ it('returns only the latest structural comparison, handles a rename and keeps pr
   });
 });
 
+it('remembers files first reviewed incrementally after they leave the diagram, preserving unrelated new files', async () => {
+  await withProject(async (ctx, projects, project) => {
+    const run = execution(await createAgent(ctx, project));
+    const review = async () => (await projects.reviewForAgent(run)).discovery;
+    await projects.saveForAgent(authoredGraph, run);
+    for (const path of ['src/added.ts', 'src/later.ts']) await writeFile(join(project, path), '');
+    const added = { id: 'added', name: 'Added', responsibility: 'New file', sourcePaths: ['src/added.ts'] };
+    const input = { sourceRoot: 'src', modules: [added], dependencies: [] };
+    await projects.updateForAgent(input, [], run);
+    expect(await review()).toEqual({ added: ['src/later.ts'], unmapped: [], skipped: [] });
+    await projects.updateForAgent({ ...input, modules: [] }, [added.id], run);
+    expect(await review()).toEqual({ added: ['src/later.ts'], unmapped: ['src/added.ts'], skipped: [] });
+  });
+});
+
 it('distinguishes new and previously unmapped sources without moving the scan baseline on read', async () => {
   await withProject(async (ctx, projects, project) => {
     const agent = await createAgent(ctx, project);

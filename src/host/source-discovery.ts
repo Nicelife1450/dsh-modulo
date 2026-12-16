@@ -26,10 +26,39 @@ function isSource(name: string) {
   return dot > 0 && sourceExtensions.has(name.slice(dot + 1).toLowerCase()) && !/\.min\.(?:[cm]?js|css)$/iu.test(name);
 }
 
+type Inventory = { paths: string[]; skipped: string[] };
+
+// An incremental save confirms the submitted files, never the rest of the directory.
+export function recordReviewedPaths(previous: Inventory | undefined, reviewed: ReadonlySet<string>) {
+  if (!previous) return;
+  const known = new Set(previous.paths);
+  for (const path of reviewed) known.add(path);
+  return { paths: [...known].sort(), skipped: previous.skipped };
+}
+
+export function classifySources(current: Inventory, previous: Inventory | undefined, mapped: ReadonlySet<string>) {
+  const known = new Set(previous?.paths);
+  const uncertain = new Set(previous?.skipped);
+  function covered(path: string) {
+    if (!previous || uncertain.has('.')) return false;
+    if (uncertain.size === 0) return true;
+    for (let i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+      if (uncertain.has(path.slice(0, i))) return false;
+    }
+    return true;
+  }
+  const added: string[] = [], unmapped: string[] = [];
+  for (const path of current.paths) {
+    if (mapped.has(path)) continue;
+    (known.has(path) || !covered(path) ? unmapped : added).push(path);
+  }
+  return { added, unmapped, skipped: current.skipped };
+}
+
 /** Discover workspace-relative source paths using directory and path metadata only. */
 export async function discoverSources(
   fs: Context['fs'], workspace: string, sourceRoot: string, signal: AbortSignal,
-): Promise<{ paths: string[]; skipped: string[] }> {
+): Promise<Inventory> {
   signal.throwIfAborted();
   const parts = sourceRoot === '.' ? [] : sourceRoot.split('/');
   if (!parts.every(validName)) return { paths: [], skipped: ['.'] };
