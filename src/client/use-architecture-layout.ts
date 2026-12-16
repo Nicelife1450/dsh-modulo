@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ArchitectureGraph } from '../contracts/architecture-protocol.ts';
 import { layoutArchitecture } from './architecture-layout.ts';
 import type { ArchitectureLayout } from './architecture-layout.ts';
-import { externalTransition, type LayoutBlend } from './architecture-transition.ts';
+import { externalTransition } from './architecture-transition.ts';
 
 type LayoutScope = {
   graph: ArchitectureGraph;
@@ -18,7 +18,6 @@ type Frame = {
   scope: LayoutScope;
   layout: ArchitectureLayout | 'failed' | undefined;
   externalOpacity?: number;
-  blend?: LayoutBlend;
 };
 const transitionMs = 440;
 
@@ -53,8 +52,8 @@ export function useArchitectureLayout(scope: LayoutScope, full: LayoutScope, hid
         const elapsed = Math.max(0, now - started) / transitionMs;
         if (elapsed >= Math.abs(end - start)) return finish();
         current.progress = start + Math.sign(end - start) * elapsed;
-        const { layout, opacity, blend } = transition(current.progress);
-        setState({ scope: layout === shown ? full : hidden, layout, externalOpacity: opacity, blend });
+        const { layout, opacity } = transition(current.progress);
+        setState({ scope: layout === shown ? full : hidden, layout, externalOpacity: opacity });
         frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);

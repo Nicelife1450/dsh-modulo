@@ -6,7 +6,7 @@ import { wheelZoom, zoomAt } from '../../src/client/graph-viewport.ts';
 import { createSourceNavigation } from '../../src/client/source-navigation.ts';
 
 vi.mock('../../src/client/use-architecture-layout.ts', () => ({
-  useArchitectureLayout: (scope: { graph: ArchitectureGraph }) => ({ scope, layout: {
+  useArchitectureLayout: (scope: { graph: ArchitectureGraph }) => ({ scope, externalOpacity: hooks.externalOpacity, layout: {
     nodes: scope.graph.modules.map((module, index) => ({ module, x: 0, y: index * 128, width: 240, height: 88 })),
     edges: scope.graph.dependencies.map((edge, index) => ({ ...edge, id: `edge-${index}`, path: 'M 0 0 L 0 12' })),
     width: 240, height: scope.graph.modules.length * 128,
@@ -17,7 +17,8 @@ const hooks = vi.hoisted(() => ({
   selected: undefined as string | undefined,
   directory: undefined as string | undefined,
   hideExternal: false,
-  zoom: undefined as 'fit' | number | undefined,
+  externalOpacity: undefined as number | undefined,
+  zoom: undefined as number | undefined,
   viewportSize: { width: 0, height: 0 },
   effects: [] as (() => void)[],
 }));
@@ -81,6 +82,7 @@ type Element = ReactElement<{
   'data-external'?: boolean;
   'data-triangle'?: boolean;
   className?: string;
+  disabled?: boolean;
   style?: React.CSSProperties;
   'aria-current'?: string;
   'aria-label'?: string;
@@ -111,6 +113,7 @@ beforeEach(() => {
   hooks.selected = undefined;
   hooks.directory = undefined;
   hooks.hideExternal = false;
+  hooks.externalOpacity = undefined;
   hooks.zoom = undefined;
   hooks.viewportSize = { width: 0, height: 0 };
 });
@@ -229,9 +232,25 @@ test('wheel zoom keeps the diagram point under the cursor when the viewport chan
   expect(wheelZoom(0.25, 120, 0)).toBe(0.25);
 });
 
-test('fit follows the available viewport as the composer and sidebar resize', () => {
+function boardTransform(tree: ReactNode) {
+  return elements(region(tree, labels.graph)).find(item => item.props.className === 'modulo-uml-board')?.props.style?.transform;
+}
+
+test('a large diagram opens at 100% and keeps its scale when the viewport shrinks', () => {
+  hooks.viewportSize = { width: 180, height: 128 };
+  expect(boardTransform(renderGraph(graph))).toBe('scale(1)');
+  hooks.viewportSize = { width: 90, height: 64 };
+  expect(boardTransform(renderGraph(graph))).toBe('scale(1)');
+  region(renderGraph(graph), labels.zoomOut).props.onClick?.();
+  expect(boardTransform(renderGraph(graph))).toBe('scale(0.85)');
+  hooks.viewportSize = { width: 600, height: 512 };
+  expect(boardTransform(renderGraph(graph))).toBe('scale(0.85)');
+  region(renderGraph(graph), labels.zoomIn).props.onClick?.();
+  expect(boardTransform(renderGraph(graph))).toBe('scale(1)');
+});
+
+test('Fit measures the viewport once per click and recenters even if the scale is unchanged', () => {
   const viewport = graphViewport();
-  hooks.zoom = 'fit';
   let resize!: () => void;
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { resize = callback; }
@@ -239,21 +258,33 @@ test('fit follows the available viewport as the composer and sidebar resize', ()
     disconnect() {}
   });
   try {
-    const tree = renderGraph(graph, vi.fn(), viewport);
+    const render = () => renderGraph(graph, vi.fn(), viewport);
+    const tree = render();
     resize();
-    viewport.scrollTo.mockClear();
+    // The layout fixture is 240 × 256. Initially the height limits Fit to 50%.
     region(tree, labels.fit).props.onClick?.();
-    expect(viewport.scrollTo).toHaveBeenCalledWith({ top: 64, left: 120 });
-    const dimensions = () => elements(region(renderGraph(graph), labels.graph))
-      .find(element => element.props.className === 'modulo-uml-plane')?.props.style;
-    // Layout fixture is 240 × 256. Height is limiting until the sidebar opens.
-    expect(dimensions()).toEqual({ width: 120, height: 128 });
+    const fitted = render();
+    expect(boardTransform(fitted)).toBe('scale(0.5)');
+    viewport.scrollLeft = 90;
+    viewport.scrollTo.mockClear();
+    region(fitted, labels.fit).props.onClick?.();
+    expect(viewport.scrollTo).toHaveBeenCalledWith({ top: 64, left: 60 });
     viewport.clientHeight = 192;
     resize();
-    expect(dimensions()).toEqual({ width: 180, height: 192 });
+    expect(boardTransform(render())).toBe('scale(0.5)');
     viewport.clientWidth = 90;
     resize();
-    expect(dimensions()).toEqual({ width: 90, height: 96 });
+    const narrow = render();
+    expect(boardTransform(narrow)).toBe('scale(0.5)');
+    region(narrow, labels.fit).props.onClick?.();
+    expect(boardTransform(render())).toBe('scale(0.375)');
+    viewport.clientWidth = 600;
+    viewport.clientHeight = 512;
+    resize();
+    const wide = render();
+    expect(boardTransform(wide)).toBe('scale(0.375)');
+    region(wide, labels.fit).props.onClick?.();
+    expect(boardTransform(render())).toBe('scale(1)');
   } finally {
     vi.unstubAllGlobals();
   }
@@ -367,6 +398,44 @@ const diagramCard = (tree: ReactNode, id: string) => elements(region(tree, label
   .find(element => element.type === 'button' && element.props['aria-label']?.startsWith(`${id} ·`))!;
 const diagramEdge = (tree: ReactNode, kind: string) => elements(region(tree, labels.graph))
   .find(element => element.type === 'path' && element.props.markerEnd && element.props['data-kind'] === kind)!;
+
+test('Fit cannot store a partially expanded layout as the new zoom level', () => {
+  hooks.directory = 'src/feature';
+  hooks.zoom = 0.85;
+  for (const opacity of [0, 0.5, 1]) {
+    hooks.externalOpacity = opacity;
+    const frame = renderGraph(externalGraph);
+    expect(region(frame, labels.fit).props.disabled).toBe(true);
+    expect(boardTransform(frame)).toBe('scale(0.85)');
+  }
+  hooks.externalOpacity = undefined;
+  expect(region(renderGraph(externalGraph), labels.fit).props.disabled).toBe(false);
+});
+
+test('Fit stays at the chosen scale across navigation, external filtering and live graph updates', () => {
+  const viewport = graphViewport();
+  viewport.clientHeight = 192;
+  hooks.viewportSize = { width: viewport.clientWidth, height: viewport.clientHeight };
+  vi.stubGlobal('ResizeObserver', class { observe() {} });
+  try {
+    const tree = renderGraph(externalGraph, vi.fn(), viewport);
+    region(tree, labels.fit).props.onClick?.();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  const render = (input = externalGraph) => {
+    const tree = renderGraph(input);
+    expect(boardTransform(tree)).toBe('scale(0.5)');
+    return tree;
+  };
+  region(render(), 'Feature').props.onDoubleClick?.();
+  region(render(), labels.hideExternal).props.onClick?.();
+  region(render(), labels.showExternal).props.onClick?.();
+  const updated = render({ ...externalGraph, dependencies: [{ from: 'caller', to: 'orders' }] });
+  elements(region(updated, labels.scope)).find(item => item.type === 'button')!.props.onClick?.();
+  expect(hooks.directory).toBeUndefined();
+  expect(cardNames(render())).toContain('Feature');
+});
 
 test('pairs each external card with all of its incoming and outgoing boundary edges', () => {
   hooks.directory = 'src/feature';

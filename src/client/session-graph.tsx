@@ -3,7 +3,7 @@ import type { ArchitectureGraph, umlRelationshipKinds } from '../contracts/archi
 import { groupMemberPreviewLimit, groupPreviewLimit, memberGroups, memberPreviewLimit,
   packageTabHeight, packageTabWidth } from './architecture-layout.ts';
 import { useArchitectureLayout } from './use-architecture-layout.ts';
-import { diagramScale, viewportAnchor } from './architecture-transition.ts';
+import { viewportAnchor } from './architecture-transition.ts';
 import { bindGraphPan, graphOrigin, maxZoom, minZoom, wheelZoom, zoomAt } from './graph-viewport.ts';
 import { pascalCase, projectArchitecture, scopeBreadcrumb, withoutExternal } from './architecture-scope.ts';
 import type { SourceNavigation } from './source-navigation.ts';
@@ -133,22 +133,17 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   const wheel = useRef<{ scale: number; position: ReturnType<typeof zoomAt> }>(undefined);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   type Interaction = {
-    zoom?: number | 'fit';
+    zoom?: number;
     hideExternal?: boolean;
     selectedId?: string;
     failedSource?: { moduleId: string; path: string };
   };
-  const [{ zoom, selectedId, failedSource, hideExternal = false }, updateInteraction] = useReducer(
+  const [{ zoom: scale = 1, selectedId, failedSource, hideExternal = false }, updateInteraction] = useReducer(
     (state: Interaction, patch: Partial<Interaction>): Interaction => ({ ...state, ...patch }), {},
   );
-  const setZoom = (next: Interaction['zoom']) => {
+  const setZoom = (next: number) => {
     anchor.current = undefined;
     wheel.current = undefined;
-    if (next === 'fit') {
-      // Repeated Fit clicks must also undo a drag at the same scale.
-      if (zoom === 'fit' && origin.current) viewport.current?.scrollTo({ left: origin.current.x, top: origin.current.y });
-      else origin.current = undefined;
-    }
     updateInteraction({ zoom: next });
   };
   const select = (selectedId: string | undefined) => updateInteraction({ selectedId });
@@ -174,7 +169,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   }, [savedGraph, requestedDirectory]);
   const hidden = useMemo(() => ({ ...withoutExternal(full), hideExternal: true }), [full]);
   const projected = hideExternal ? hidden : full;
-  const { scope, layout, externalOpacity, blend } = useArchitectureLayout(projected, full, hidden);
+  const { scope, layout, externalOpacity } = useArchitectureLayout(projected, full, hidden);
   const moving = externalOpacity !== undefined;
   const { graph } = scope;
   const externalIndices = new Map([...scope.external].map((moduleId, index) => [moduleId, index]));
@@ -195,19 +190,13 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   useEffect(() => {
     if (selectedId !== undefined && !selected) updateInteraction({ selectedId: undefined, failedSource: undefined });
   }, [selectedId, selected]);
-  const scale = ready ? diagramScale(ready, viewportSize, zoom, blend) : typeof zoom === 'number' ? zoom : 1;
-
+  // Resizing can move the canvas origin, but only a user action changes scale.
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
     const resize = () => {
       const width = element.clientWidth;
-      // A short plane sizes the viewport to its content. Include unused room
-      // so an expanding diagram never fits itself to the previous frame.
-      const frame = element.parentElement;
-      const limit = frame && Number.parseFloat(getComputedStyle(frame).maxHeight);
-      const spare = frame && limit ? Math.max(0, Math.floor(limit) - frame.offsetHeight) : 0;
-      const height = element.clientHeight + spare;
+      const height = element.clientHeight;
       setViewportSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
     };
     const observer = new ResizeObserver(resize);
@@ -270,7 +259,7 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
       element.scrollLeft += start.x - previous.x;
       element.scrollTop += start.y - previous.y;
     }
-  }, [ready, scale, full.graph, viewportSize, zoom]);
+  }, [ready, scale, full.graph, viewportSize]);
 
   if (!graph.modules.length) return <p>{labels.noModules}</p>;
 
@@ -295,6 +284,20 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
   // Paint highlighted relationships last so they stay legible at crossings.
   const orderedEdges = [...routes.filter(edge => !related(edge)), ...routes.filter(related)];
   const relationships = graph.dependencies.map((edge, index) => ({ edge, index })).filter(({ edge }) => related(edge));
+
+  function fitDiagram() {
+    const element = viewport.current;
+    if (!ready || !element?.clientWidth || !element.clientHeight) return;
+    const next = Math.min(1, element.clientWidth / ready.width, element.clientHeight / ready.height);
+    if (next === scale) {
+      // A second Fit click should also recenter a panned diagram.
+      const { x, y } = graphOrigin(ready, scale, element);
+      element.scrollTo({ left: x, top: y });
+    } else {
+      origin.current = undefined;
+    }
+    setZoom(next);
+  }
 
   function enterDirectory(directory: string): void {
     anchor.current = undefined;
@@ -388,15 +391,15 @@ export function SessionGraph({ graph: savedGraph, labels, sourceNavigation, requ
         <div className="modulo-uml-zoom">
           <button type="button" aria-label={labels.zoomOut} title={labels.zoomOut} disabled={scale <= minZoom}
             onClick={() => setZoom(Math.max(minZoom, scale - 0.15))}>−</button>
-          <button type="button" aria-label={labels.fit} title={labels.fit} onClick={() => setZoom('fit')}>
+          <button type="button" aria-label={labels.fit} title={labels.fit} onClick={fitDiagram}
+            disabled={!ready || moving || scope !== projected}>
             <Icon name="fit" />{Math.round(scale * 100)}%
           </button>
           <button type="button" aria-label={labels.zoomIn} title={labels.zoomIn} disabled={scale >= maxZoom}
             onClick={() => setZoom(Math.min(maxZoom, scale + 0.15))}>+</button>
         </div>
       </div>
-      {/* Keep the natural height independent of fit. Otherwise a diagram that
-          shrank with the composer could never grow again when it collapses. */}
+      {/* Reserve natural height so a later Fit can use the full available space. */}
       <div className="modulo-uml-viewport" ref={viewport} role="region" aria-label={labels.graph} tabIndex={0}
         style={{ flexBasis: ready && Math.ceil(ready.height * Math.max(1, scale)) }}>
         {ready && <div className="modulo-uml-space" style={planeSize} aria-hidden="true" />}

@@ -63,8 +63,8 @@ An arrow **A → B** means A uses B. Click a node to see its dependencies under 
 | Task | Action |
 | --- | --- |
 | Pan | Hold the left mouse button and drag. |
-| Zoom | Scroll up to zoom in or down to zoom out around the pointer. |
-| Fit the diagram | Click the zoom percentage to center the diagram and fit it in the window. |
+| Zoom | The diagram opens at 100%. Scroll to zoom around the pointer or use the + and − buttons. |
+| Fit the diagram | Click the zoom percentage to fit and center the diagram once. Resizing the window or switching folders keeps that zoom level. |
 | Explore a folder | Double-click the folder. Click a breadcrumb to go back up. |
 | Preview source | Double-click a file or click its path to open it in the right sidebar. |
 | Toggle external dependencies | Click the eye icon. Files outside the folder have dashed borders. |

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { layoutArchitecture, routePath } from '../../src/client/architecture-layout.ts';
 import { projectArchitecture } from '../../src/client/architecture-scope.ts';
-import { diagramScale, externalTransition, viewportAnchor } from '../../src/client/architecture-transition.ts';
+import { externalTransition, viewportAnchor } from '../../src/client/architecture-transition.ts';
 import type { ArchitectureGraph } from '../../src/contracts/architecture-model.ts';
 
 const graph: ArchitectureGraph = {
@@ -285,19 +285,4 @@ test('keeps a manual pan in the extra canvas space when toggling external nodes'
   const pan = viewportAnchor(start, new Set(), undefined, 1, view);
   expect(pan({ ...start, width: 420 }, 1, view)).toEqual({ x: -48, y: 30 });
   expect(pan(start, 1, view)).toEqual({ x: -48, y: 30 });
-});
-
-test('fit changes trace a straight screen-space path even when the limiting dimension switches', () => {
-  const hidden = { width: 300, height: 100 };
-  const shown = { width: 500, height: 800 };
-  const view = { width: 300, height: 400 };
-  const x = 90, y = 40;
-  for (const t of [0, 0.2, 0.5, 0.8, 1]) {
-    const size = { width: 300 + 200 * t, height: 100 + 700 * t };
-    const scale = diagramScale(size, view, 'fit', { hidden, shown, t });
-    const dx = (x + t * 200) * scale - x;
-    const dy = (y + t * 500) * scale - y;
-    expect(dx / 55).toBeCloseTo(dy / 230);
-    expect(diagramScale(size, view, 1.3, { hidden, shown, t })).toBe(1.3);
-  }
 });

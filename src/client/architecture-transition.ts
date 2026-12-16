@@ -8,19 +8,6 @@ const point = (a: Point, b: Point, t: number, tx: number) => ({ x: mix(a.x, b.x,
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 type Viewport = Pick<HTMLElement, 'clientWidth' | 'clientHeight' | 'scrollLeft' | 'scrollTop'>;
-type Size = Pick<ArchitectureLayout, 'width' | 'height'>;
-export type LayoutBlend = { shown: Size; hidden: Size; t: number };
-
-// Interpolate in screen space. Recomputing fit from intermediate bounds can
-// otherwise make a card overshoot its destination before sliding back.
-export function diagramScale(size: Size, viewport: Size, zoom?: number | 'fit', blend?: LayoutBlend) {
-  if (typeof zoom === 'number') return zoom;
-  if (!viewport.width || !viewport.height) return 1;
-  const fit = ({ width, height }: Size) =>
-    Math.max(zoom === 'fit' ? 0 : 0.72, Math.min(1, viewport.width / width, viewport.height / height));
-  if (!blend) return fit(size);
-  return 1 / mix(1 / fit(blend.hidden), 1 / fit(blend.shown), blend.t);
-}
 
 function centers(layout: ArchitectureLayout, scale: number, view: Viewport, external?: ReadonlySet<string>) {
   const left = Math.max(0, (view.clientWidth - Math.ceil(layout.width * scale)) / 2);
@@ -328,7 +315,7 @@ function motionForRows(nodes: Node[], compact: Point[], routes: Route[]) {
 }
 
 export function externalTransition(shown: ArchitectureLayout, external: ReadonlySet<string>):
-  (progress: number) => { layout: ArchitectureLayout; opacity: number; blend?: LayoutBlend } {
+  (progress: number) => { layout: ArchitectureLayout; opacity: number } {
   const nodes = shown.nodes.filter(node => !external.has(node.module.id));
   if (!nodes.length || nodes.length === shown.nodes.length) return () => ({ layout: shown, opacity: 1 });
   const edges = shown.edges.filter(edge => !external.has(edge.from) && !external.has(edge.to));
@@ -346,6 +333,6 @@ export function externalTransition(shown: ArchitectureLayout, external: Readonly
       nodes: nodes.map((node, i) => ({ ...node, ...point(compact[i]!, node, t, tx) })),
       edges: routes.map(route => interpolateRoute(route, t, tx)),
     };
-    return { layout, opacity: 0, blend: { hidden, shown, t } };
+    return { layout, opacity: 0 };
   };
 }
